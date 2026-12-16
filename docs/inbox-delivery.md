@@ -10,7 +10,7 @@ When an agent calls the `send_message` tool with a `receiver_id` and a `message`
 Delivery has four main paths:
 
 1. **Immediate**: the API endpoint (`POST /terminals/{id}/inbox/messages`) attempts delivery right after persisting the message
-2. **Status events**: on the tmux backend, `InboxService.run()` consumes the `terminal.*.status` events that the StatusMonitor publishes from terminal output, and attempts delivery each time a terminal reports IDLE or COMPLETED. The two herdr backends (the herdr TUI backend, `terminal.backend: "herdr"`, and the Herdr app backend, `herdr-app`) do not feed that pipeline; their inbox services attempt delivery on herdr's own `idle` and `done` agent-status events instead
+2. **Status events**: on the tmux backend, `InboxService.run()` consumes the `terminal.*.status` events that the StatusMonitor publishes from terminal output, and attempts delivery each time a terminal reports IDLE or COMPLETED. The herdr TUI backend (`terminal.backend: "herdr"`), the Herdr app backend (`herdr-app`) and the Rex backend (`rex`) do not feed that pipeline; their inbox services attempt delivery on the `idle` and `done` agent-status events of herdr or of Rex instead
 3. **OpenCode poller**: every `INBOX_POLLING_INTERVAL` (5s) attempts delivery for OpenCode terminals that have pending messages
 4. **Reconciliation sweep**: every `INBOX_RECONCILE_INTERVAL` (30s) attempts delivery for messages the other paths missed (see [Reconciliation Sweep](#reconciliation-sweep))
 
