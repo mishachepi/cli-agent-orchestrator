@@ -97,6 +97,40 @@ else
 fi
 ```
 
+## Example 3: deliver to a running agent
+
+By default every run starts a new session, `cao-flow-<name>`. A run first checks
+that session's conductor: while it is processing or waiting for an answer, the run
+is skipped; otherwise the session is shut down and started again.
+
+Set `session` to keep one agent instead. Each run puts the prompt in the inbox of
+that session's conductor, which delivers it when the agent is ready, so a run
+never interrupts a turn and never shuts the session down. When the session does
+not exist, the run starts it with `agent_profile` and `provider`, and later runs
+deliver to it. `working_directory` sets the folder a session the flow starts runs
+in; without it the session starts in the folder of `cao-server`.
+
+**File: `morning-brief.md`**
+
+```yaml
+---
+name: morning-brief
+schedule: "20 10 * * mon-fri"
+agent_profile: developer
+provider: claude_code
+session: assistant                  # cao-assistant; the cao- prefix is optional
+working_directory: ~/notes          # where the session runs if the flow starts it
+script: ./collect-notes.sh
+---
+
+Here is what changed since yesterday: [[summary]]
+Prepare my notes for the stand-up.
+```
+
+The session can be one you launched yourself (`cao launch --session-name
+assistant ...`); `agent_profile` is then used only if the session has to be
+started again.
+
 ## Flow commands
 
 ```bash
