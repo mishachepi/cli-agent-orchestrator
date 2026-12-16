@@ -1,4 +1,4 @@
-"""Seams from an event-inbox service (herdr-app) to the rest of CAO.
+"""Seams from an event-inbox service (herdr-app, rex) to the rest of CAO.
 
 Each service imports these under its own module-level names, so its tests can
 patch them there. Imports are local to avoid import cycles.
