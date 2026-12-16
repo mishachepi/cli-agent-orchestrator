@@ -928,3 +928,23 @@ def test_herdr_app_session_default_and_env(_isolated_settings, monkeypatch):
     monkeypatch.setenv("CAO_HERDR_APP_SESSION", "x")
     assert ConfigService.get("terminal.herdr_app_session") == "x"
     assert ConfigService.get_config().terminal.herdr_app_session == "x"
+
+
+def test_rex_settings_default_and_env(_isolated_settings, monkeypatch):
+    from cli_agent_orchestrator.services.config_service import ENV_REGISTRY
+
+    for key in ("CAO_REX_SERVER", "CAO_REX_BINARY", "CAO_REX_SESSION"):
+        monkeypatch.delenv(key, raising=False)
+    assert ConfigService.get("terminal.rex_server") == ""
+    assert ConfigService.get("terminal.rex_binary") == ""
+    assert ConfigService.get("terminal.rex_session") == ""
+    assert ENV_REGISTRY["CAO_REX_SESSION"] == ("terminal.rex_session", "str", "")
+    assert ENV_REGISTRY["CAO_REX_SERVER"] == ("terminal.rex_server", "str", "")
+    assert ENV_REGISTRY["CAO_REX_BINARY"] == ("terminal.rex_binary", "str", "")
+    monkeypatch.setenv("CAO_REX_SERVER", "unix:///tmp/r.sock")
+    terminal = ConfigService.get_config().terminal
+    assert terminal.rex_server == "unix:///tmp/r.sock"
+    assert terminal.rex_binary == ""
+    assert terminal.rex_session == ""
+    monkeypatch.setenv("CAO_REX_SESSION", "agents")
+    assert ConfigService.get_config().terminal.rex_session == "agents"
