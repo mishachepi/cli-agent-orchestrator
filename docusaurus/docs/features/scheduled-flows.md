@@ -59,6 +59,12 @@ The scheduler (APScheduler) counts the day of week from Monday as `0`, so write 
 | `agent_profile` | Yes | Agent profile to launch |
 | `provider` | No | Provider override (defaults to `kiro_cli`) |
 | `script` | No | Path to a gating script for conditional execution |
+| `session` | No | Deliver each run to this session instead of recycling `cao-flow-<name>` (see below) |
+| `working_directory` | No | Folder a session started by the flow runs in (defaults to the `cao-server` folder) |
+
+### Deliver to a running agent
+
+With `session` set, each run puts the prompt in the inbox of that session's conductor. The inbox delivers it when the agent is ready, so a run never interrupts a turn and never shuts the session down. When the session does not exist, the run starts it with `agent_profile`, `provider` and `working_directory`, and later runs deliver to it. The `cao-` prefix is optional: `session: assistant` and `session: cao-assistant` name the same session.
 
 ## Conditional Execution with Gating Scripts
 
@@ -119,7 +125,8 @@ cao schedule remove daily-standup
 1. `cao-server` runs a background scheduler that evaluates registered flows every minute.
 2. When a flow's cron expression matches the current time and the flow is enabled:
    - If a `script` is defined, it is executed. The flow only proceeds if the output contains `"execute": true`.
-   - A new CAO session is launched with the specified `agent_profile` and `provider`.
+   - Without `session`, the flow's own session `cao-flow-<name>` is recycled: the run is skipped while its conductor is processing or waiting for an answer, and otherwise the session is shut down and a new one is launched with the specified `agent_profile` and `provider`.
+   - With `session`, the prompt goes to the inbox of that session's conductor, or to a new session of that name when none exists.
    - The prompt (with any template variables resolved) is sent to the agent.
 3. The resulting session runs in tmux and can be attached to, monitored via the Web UI, or shut down with `cao shutdown`.
 
