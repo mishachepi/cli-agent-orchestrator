@@ -1,9 +1,9 @@
-"""Helpers for the backends whose terminals a desktop app shows (herdr-app).
+"""Helpers shared by the backends whose terminals a desktop app shows (herdr-app, rex).
 
-Such a backend runs CAO's terminals next to other terminals (another
-cao-server's, or the user's own), so it needs this server's identity, keeps
-provider-session variables out of a server it starts, and builds a terminal's
-environment the same way as the others.
+Both run CAO's terminals next to other terminals (another cao-server's, or the
+user's own), so both need this server's identity, keep provider-session
+variables out of a server they start, and build a terminal's environment the
+same way.
 """
 
 import hashlib
