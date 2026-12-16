@@ -79,6 +79,8 @@ re-enable events to resume pruning previously recorded rows. See [event-store.md
     "herdr_session": "cao",
     "herdr_auto_start": true,
     "herdr_app_session": "cao",
+    "rex_server": "",
+    "rex_binary": "",
     "keep_finished": {
       "enabled": false,
       "idle_window_minutes": 60,
@@ -329,12 +331,14 @@ CAO's default backend is [tmux](tmux.md). [herdr](https://herdr.dev/) is an expe
 }
 ```
 
-- `backend`: `"tmux"` (default), `"herdr"` [EXPERIMENTAL], or `"herdr-app"` [EXPERIMENTAL] (see [Herdr app backend](herdr-app.md)).
+- `backend`: `"tmux"` (default), `"herdr"` [EXPERIMENTAL], `"herdr-app"` [EXPERIMENTAL] (see [Herdr app backend](herdr-app.md)), or `"rex"` [EXPERIMENTAL] (see [Rex backend](rex.md)).
 - `herdr_session`: the herdr session name to connect to (default `"cao"`).
 - `herdr_auto_start`: start a missing herdr server (default `true`). Set it to
   `false` when systemd owns herdr; CAO then fails immediately if the configured
   session is unavailable.
 - `herdr_app_session`: the herdr-core (`hc`) session the `herdr-app` backend uses (default `"cao"`; env `CAO_HERDR_APP_SESSION`).
+- `rex_server`: another Rex server for the `rex` backend to use, as `rex -S` takes it (default `""`: CAO's own server at `<CAO home>/rex/cao.sock`, which cao-server starts; env `CAO_REX_SERVER`). CAO never starts a server named here.
+- `rex_binary`: the `rex` CLI to run (default `""`: `rex` on `PATH`, then the copy inside Rex.app; env `CAO_REX_BINARY`).
 - `spawn_mode`: `"window"` (default) or `"pane"` — where a terminal created by
   `assign` / `handoff` lands. See [Watching a fleet in one window](#watching-a-fleet-in-one-window).
 - `pane_window`: the window `spawn_mode: "pane"` shares (default `"cao-agents"`).
