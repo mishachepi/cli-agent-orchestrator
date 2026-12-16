@@ -550,7 +550,7 @@ class InboxService:
 
         confirm = INBOX_SUBMIT_CONFIRMATION and not eager
         # Event-inbox backends whose service delivers off the event loop
-        # (herdr-app) run the submit confirmation too. They have no output
+        # (herdr-app, rex) run the submit confirmation too. They have no output
         # generation, so pickup is judged by a transition from the status read
         # just before each dispatch, as the first-task path does for them
         # (terminal_service._wait_for_post_dispatch_start).
@@ -1302,7 +1302,7 @@ class InboxService:
         its own asyncio event loop thread, so ``_deliver_pending_locked`` skips
         confirmation for it rather than block that loop (see the caller).
 
-        ``native`` (herdr-app, which delivers off the loop): status is derived
+        ``native`` (herdr-app and rex, which deliver off the loop): status is derived
         on demand and has no output generation, so ``boundary`` cannot be
         used. The rule is the first-task path's for event-inbox backends
         (``terminal_service._wait_for_post_dispatch_start``): a started status
