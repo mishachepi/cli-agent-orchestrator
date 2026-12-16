@@ -68,6 +68,7 @@ from cli_agent_orchestrator.backends import TerminalBackendError, TerminalNotFou
 from cli_agent_orchestrator.backends.herdr_app_backend import HerdrAppBackend
 from cli_agent_orchestrator.backends.herdr_backend import HerdrBackend
 from cli_agent_orchestrator.backends.registry import get_backend
+from cli_agent_orchestrator.backends.rex_backend import RexBackend
 from cli_agent_orchestrator.cli.commands.agent_plugin import UNTRUSTED_CONTENT_WARNING
 from cli_agent_orchestrator.cli.commands.init import seed_default_skills
 from cli_agent_orchestrator.clients.database import (
@@ -228,6 +229,7 @@ from cli_agent_orchestrator.services.prompt_answer_service import (
     validate_answer,
 )
 from cli_agent_orchestrator.services.provider_error_classifier import KIND_PROVIDER_ERROR
+from cli_agent_orchestrator.services.rex_inbox_service import RexInboxService
 from cli_agent_orchestrator.services.settings_service import (
     SESSION_LABEL_MAX_LENGTH,
     SettingsUnreadableError,
@@ -2112,6 +2114,24 @@ async def lifespan(app: FastAPI):
         set_herdr_inbox_service(app_svc)
         herdr_inbox_task = asyncio.create_task(app_svc.start())
         logger.info("Herdr app inbox service started")
+    elif isinstance(backend, RexBackend):
+        # rex: the same delivery path, driven by the Rex server's events.
+
+        def deliver_rex_inbox(terminal_id: str) -> None:
+            inbox_service.deliver_pending(terminal_id, registry=registry)
+
+        rex_svc = RexInboxService(backend, deliver_rex_inbox)
+        set_herdr_inbox_service(rex_svc)
+        herdr_inbox_task = asyncio.create_task(rex_svc.start())
+        logger.info("Rex inbox service started")
+        if backend.own_server:
+            # The Rex app shows a server only once it is added there as a host,
+            # and the `rex` CLI cannot add one.
+            logger.info(
+                'rex: to see CAO\'s terminals in the Rex app, choose "Add Remote Host…" '
+                "there and enter: %s",
+                backend.server,
+            )
 
     yield
 
@@ -2121,7 +2141,7 @@ async def lifespan(app: FastAPI):
 
     _ambient_run.request_stop(sticky=False)
 
-    # Stop the event inbox service (herdr or herdr-app) on shutdown
+    # Stop the event inbox service (herdr, herdr-app or rex) on shutdown
     if herdr_inbox_task is not None:
         herdr_inbox_task.cancel()
         try:
@@ -2133,6 +2153,9 @@ async def lifespan(app: FastAPI):
     if isinstance(backend, HerdrAppBackend):
         # One `hc connect` child per terminal CAO typed into: end them with the server.
         backend.close_inputs()
+    elif isinstance(backend, RexBackend):
+        # The `rex do` channel: end it with the server. Rex's terminals stay.
+        backend.close()
 
     if deferred_init_recovery_task is not None:
         deferred_init_recovery_task.cancel()
@@ -2440,15 +2463,27 @@ async def health_check():
 
     from cli_agent_orchestrator.backends.herdr_app_backend import HerdrAppBackend
     from cli_agent_orchestrator.backends.herdr_backend import HerdrBackend
+    from cli_agent_orchestrator.backends.rex_backend import RexBackend
+    from cli_agent_orchestrator.clients.rex_cli import rex_binary
 
     def _probe(binary: str) -> str:
         return "ok" if shutil.which(binary) else "unavailable"
+
+    def _rex_probe() -> str:
+        # Rex.app keeps its CLI off PATH, so look where RexBackend looks.
+        try:
+            rex_binary(ConfigService.get("terminal.rex_binary", default="") or None)
+        except Exception:  # noqa: BLE001 - display only
+            return "unavailable"
+        return "ok"
 
     from cli_agent_orchestrator.services.settings_service import get_server_settings
 
     backend = get_backend()
     if isinstance(backend, HerdrAppBackend):
         backend_name = "herdr-app"
+    elif isinstance(backend, RexBackend):
+        backend_name = "rex"
     elif isinstance(backend, HerdrBackend):
         backend_name = "herdr"
     else:
@@ -2487,6 +2522,7 @@ async def health_check():
             "herdr-core": (
                 "ok" if (shutil.which("hc") or shutil.which("herdr-core")) else "unavailable"
             ),
+            "rex": _rex_probe(),
             "claude": _probe("claude"),
         },
     }
@@ -13561,7 +13597,7 @@ def main():
     parser.add_argument(
         "--terminal",
         type=str,
-        choices=["tmux", "herdr", "herdr-app"],
+        choices=["tmux", "herdr", "herdr-app", "rex"],
         default=None,
         help="Terminal backend to use, overriding terminal_backend in config.json",
     )

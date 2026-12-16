@@ -139,6 +139,31 @@ class TestHealthCheck:
         assert data["terminal_backend"] == "herdr-app"
         assert data["components"]["herdr-core"] == "ok"
 
+    def test_health_reports_terminal_backend_rex(self, client):
+        """GET /health reports 'rex' and finds the rex CLI where RexBackend does."""
+        from cli_agent_orchestrator.backends.rex_backend import RexBackend
+
+        with (
+            patch(
+                "cli_agent_orchestrator.api.main.get_backend",
+                return_value=MagicMock(spec=RexBackend),
+            ),
+            patch("cli_agent_orchestrator.clients.rex_cli.rex_binary", return_value="/x/rex"),
+        ):
+            data = client.get("/health").json()
+        assert data["terminal_backend"] == "rex"
+        assert data["components"]["rex"] == "ok"
+
+    def test_health_rex_unavailable(self, client):
+        from cli_agent_orchestrator.backends.base import TerminalBackendError
+
+        with patch(
+            "cli_agent_orchestrator.clients.rex_cli.rex_binary",
+            side_effect=TerminalBackendError("not installed"),
+        ):
+            data = client.get("/health").json()
+        assert data["components"]["rex"] == "unavailable"
+
     def test_health_herdr_core_unavailable(self, client):
         with patch("shutil.which", return_value=None):
             data = client.get("/health").json()
@@ -2715,6 +2740,20 @@ class TestMainEntryPoint:
             main()
 
             mock_create.assert_called_once_with(backend_override="herdr-app")
+
+    def test_main_accepts_terminal_rex(self):
+        """cao-server --terminal rex parses and reaches the factory."""
+        with (
+            patch("sys.argv", ["cao-server", "--terminal", "rex"]),
+            patch("uvicorn.run"),
+            patch("cli_agent_orchestrator.backends.factory.BackendFactory.create") as mock_create,
+            patch("cli_agent_orchestrator.backends.registry.set_backend"),
+        ):
+            from cli_agent_orchestrator.api.main import main
+
+            main()
+
+            mock_create.assert_called_once_with(backend_override="rex")
 
     def test_main_no_terminal_flag_leaves_backend_lazy(self):
         """Without --terminal, main() does not eagerly set the backend."""
