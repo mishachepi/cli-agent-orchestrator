@@ -140,6 +140,8 @@ class TerminalConfig(BaseModel):
     herdr_session: str = "cao"
     herdr_auto_start: bool = True
     herdr_app_session: str = "cao"
+    rex_server: str = ""
+    rex_binary: str = ""
     spawn_mode: str = "window"
     pane_window: str = "cao-agents"
     pane_layout: str = "tiled"
@@ -240,6 +242,8 @@ _OWNED_DEFAULTS: Dict[str, Any] = {
     "terminal.herdr_session": "cao",
     "terminal.herdr_auto_start": True,
     "terminal.herdr_app_session": "cao",
+    "terminal.rex_server": "",
+    "terminal.rex_binary": "",
     "terminal.spawn_mode": "window",
     "terminal.pane_window": "cao-agents",
     "terminal.pane_layout": "tiled",
@@ -270,6 +274,8 @@ ENV_REGISTRY: Dict[str, Tuple[str, str, Any]] = {
     "CAO_HERDR_SESSION": ("terminal.herdr_session", "str", "cao"),
     "CAO_HERDR_AUTO_START": ("terminal.herdr_auto_start", "bool", True),
     "CAO_HERDR_APP_SESSION": ("terminal.herdr_app_session", "str", "cao"),
+    "CAO_REX_SERVER": ("terminal.rex_server", "str", ""),
+    "CAO_REX_BINARY": ("terminal.rex_binary", "str", ""),
     "CAO_TERMINAL_SPAWN_MODE": ("terminal.spawn_mode", "str", "window"),
     "CAO_TERMINAL_PANE_WINDOW": ("terminal.pane_window", "str", "cao-agents"),
     "CAO_TERMINAL_PANE_LAYOUT": ("terminal.pane_layout", "str", "tiled"),
@@ -906,6 +912,8 @@ class ConfigService:
                 herdr_session=_get_value("terminal.herdr_session", default="cao"),
                 herdr_auto_start=_get_value("terminal.herdr_auto_start", default=True),
                 herdr_app_session=_get_value("terminal.herdr_app_session", default="cao"),
+                rex_server=_get_value("terminal.rex_server", default=""),
+                rex_binary=_get_value("terminal.rex_binary", default=""),
                 spawn_mode=_get_value("terminal.spawn_mode", default="window"),
                 pane_window=_get_value("terminal.pane_window", default="cao-agents"),
                 pane_layout=_get_value("terminal.pane_layout", default="tiled"),

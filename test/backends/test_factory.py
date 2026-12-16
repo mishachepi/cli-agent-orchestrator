@@ -8,6 +8,7 @@ and clear the relevant CAO_* env vars so each test is isolated.
 
 import json
 import os
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -16,6 +17,7 @@ from cli_agent_orchestrator.backends.base import TerminalBackendError
 from cli_agent_orchestrator.backends.factory import BackendFactory, ConfigurationError
 from cli_agent_orchestrator.backends.herdr_app_backend import HerdrAppBackend
 from cli_agent_orchestrator.backends.herdr_backend import HerdrBackend
+from cli_agent_orchestrator.backends.rex_backend import RexBackend
 from cli_agent_orchestrator.backends.tmux_backend import TmuxBackend
 
 
@@ -320,9 +322,45 @@ class TestHerdrAppSelection:
         with pytest.raises(ConfigurationError, match="session of its own"):
             BackendFactory.create()
 
-    def test_unknown_backend_lists_all_three(self, _isolated_settings, monkeypatch):
+    def test_unknown_backend_lists_all_backends(self, _isolated_settings, monkeypatch):
         monkeypatch.setenv("CAO_TERMINAL_BACKEND", "screen")
         with pytest.raises(ConfigurationError) as exc:
             BackendFactory.create()
-        for name in ("tmux", "herdr", "herdr-app"):
+        for name in ("tmux", "herdr", "herdr-app", "rex"):
             assert f"'{name}'" in str(exc.value)
+
+
+class TestRexSelection:
+    """rex backend selection; _connect is stubbed so no `rex` is needed."""
+
+    def test_rex_backend_selected_with_defaults(self, _isolated_settings, monkeypatch):
+        monkeypatch.setenv("CAO_TERMINAL_BACKEND", "rex")
+        monkeypatch.setattr(RexBackend, "_connect", lambda self: None)
+        monkeypatch.setattr("cli_agent_orchestrator.constants.CAO_HOME_DIR", Path("/cao-home"))
+        backend = BackendFactory.create()
+        assert isinstance(backend, RexBackend)
+        # CAO's own server, in its home; the user's own Rex server is not used.
+        assert backend.server == "unix:///cao-home/rex/cao.sock"
+        assert backend._client.server == backend.server
+
+    def test_rex_settings_from_env(self, _isolated_settings, monkeypatch):
+        monkeypatch.setenv("CAO_TERMINAL_BACKEND", "rex")
+        monkeypatch.setenv("CAO_REX_SERVER", "unix:///tmp/cao-rex.sock")
+        monkeypatch.setenv("CAO_REX_BINARY", "/opt/rex/bin/rex")
+        monkeypatch.setattr(RexBackend, "_connect", lambda self: None)
+        backend = BackendFactory.create()
+        assert backend.server == "unix:///tmp/cao-rex.sock"
+        assert backend._client.server == "unix:///tmp/cao-rex.sock"
+        assert backend._client._binary == "/opt/rex/bin/rex"
+
+    def test_rex_settings_from_file(self, _isolated_settings, monkeypatch):
+        _isolated_settings.write_text(
+            json.dumps({"terminal": {"backend": "rex", "rex_server": "ssh://box"}})
+        )
+        monkeypatch.setattr(RexBackend, "_connect", lambda self: None)
+        assert BackendFactory.create().server == "ssh://box"
+
+    def test_override_argument(self, _isolated_settings, monkeypatch):
+        monkeypatch.setattr(RexBackend, "_connect", lambda self: None)
+        monkeypatch.setattr("cli_agent_orchestrator.constants.CAO_HOME_DIR", Path("/cao-home"))
+        assert isinstance(BackendFactory.create("rex"), RexBackend)
