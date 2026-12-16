@@ -24,6 +24,7 @@ Mocking notes:
 """
 
 import asyncio
+import logging
 import threading
 from contextlib import ExitStack, contextmanager
 from types import SimpleNamespace
@@ -34,6 +35,7 @@ import pytest
 from cli_agent_orchestrator.api.main import app, lifespan
 from cli_agent_orchestrator.backends.herdr_app_backend import HerdrAppBackend
 from cli_agent_orchestrator.backends.herdr_backend import HerdrBackend
+from cli_agent_orchestrator.backends.rex_backend import RexBackend
 from cli_agent_orchestrator.clients.database import create_inbox_message, create_terminal
 from cli_agent_orchestrator.models.terminal import TerminalStatus
 from cli_agent_orchestrator.plugins import PluginRegistry
@@ -126,6 +128,7 @@ def _patched_lifespan(backend: object, tasks: list):
             get_backend=patch_main("get_backend", return_value=backend),
             herdr_cls=patch_main("HerdrInboxService"),
             herdr_app_cls=patch_main("HerdrAppInboxService"),
+            rex_cls=patch_main("RexInboxService"),
             set_svc=patch_main("set_herdr_inbox_service"),
             load=stack.enter_context(patch.object(PluginRegistry, "load", new_callable=AsyncMock)),
             teardown=stack.enter_context(
@@ -386,3 +389,65 @@ class TestLifespanHerdrAppWiring:
             with _patched_lifespan(backend, tasks) as mocks:
                 async with lifespan(app):
                     mocks.herdr_app_cls.assert_not_called()
+
+
+class TestLifespanRexWiring:
+    """Startup + shutdown wiring for the rex inbox."""
+
+    @pytest.mark.asyncio
+    async def test_rex_backend_starts_and_stops_service(self, caplog) -> None:
+        tasks: list = []
+        backend = MagicMock(spec=RexBackend)
+        backend.own_server = True
+        backend.server = "unix:///h/rex/cao.sock"
+        with _patched_lifespan(backend, tasks) as mocks, caplog.at_level(logging.INFO):
+            async with lifespan(app):
+                mocks.rex_cls.assert_called_once_with(backend, ANY)
+                mocks.herdr_cls.assert_not_called()
+                mocks.herdr_app_cls.assert_not_called()
+                # How to add CAO's own server to the Rex app.
+                assert (
+                    'rex: to see CAO\'s terminals in the Rex app, choose "Add Remote Host…" '
+                    "there and enter: unix:///h/rex/cao.sock"
+                ) in caplog.messages
+                svc = mocks.rex_cls.return_value
+                mocks.set_svc.assert_called_once_with(svc)
+                svc.start.assert_called_once()
+                task = _find_task(tasks, svc.start.return_value)
+                assert task is not None
+                task.cancel.assert_not_called()
+                backend.close.assert_not_called()
+            task.cancel.assert_called_once()
+            mocks.set_svc.assert_called_with(None)
+            backend.close.assert_called_once_with()  # the `rex do` channel ends too
+
+    @pytest.mark.asyncio
+    async def test_a_named_server_gets_no_hint(self, caplog) -> None:
+        tasks: list = []
+        backend = MagicMock(spec=RexBackend)
+        backend.own_server = False
+        with _patched_lifespan(backend, tasks), caplog.at_level(logging.INFO):
+            async with lifespan(app):
+                pass
+        assert not [m for m in caplog.messages if "Add Remote Host" in m]
+
+    @pytest.mark.asyncio
+    async def test_delivery_callback_delivers_pending(self) -> None:
+        tasks: list = []
+        backend = MagicMock(spec=RexBackend)
+        with (
+            _patched_lifespan(backend, tasks) as mocks,
+            patch("cli_agent_orchestrator.api.main.inbox_service") as inbox,
+        ):
+            async with lifespan(app):
+                callback = mocks.rex_cls.call_args.args[1]
+                callback("aaaa0001")
+                inbox.deliver_pending.assert_called_once_with("aaaa0001", registry=ANY)
+
+    @pytest.mark.asyncio
+    async def test_other_backends_skip_rex_service(self) -> None:
+        for backend in (MagicMock(), MagicMock(spec=HerdrAppBackend)):
+            tasks: list = []
+            with _patched_lifespan(backend, tasks) as mocks:
+                async with lifespan(app):
+                    mocks.rex_cls.assert_not_called()
