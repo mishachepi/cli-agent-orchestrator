@@ -17,20 +17,28 @@ Code citations in this entry were checked against commit `5a417bb55c4c32a1c7cc02
 - **`herdr-app`** (experimental): `backends/herdr_app_backend.py`. Terminals run in a
   herdr-core (`hc`) session that the Herdr desktop app can show. See
   [herdr-app.md](../herdr-app.md).
-- **`BackendFactory`** picks one at startup (`backends/factory.py:27-107`).
+- **`rex`** (experimental): `backends/rex_backend.py` and
+  `services/rex_inbox_service.py`. A CAO session starts as a Rex session and a terminal as a
+  window (an app tab), on a Rex server CAO runs for itself; the Rex app shows it as a host.
+  CAO finds a terminal by its block label, so tabs and sessions can be renamed and tabs moved. See
+  [rex.md](../rex.md).
+- **`BackendFactory`** picks one at startup (`backends/factory.py:27-120`).
 
 ## How a user reaches it
 
 Precedence, highest first (`backends/factory.py:3-4`, `services/config_service.py:230-233`):
 
-1. `cao-server --terminal tmux|herdr|herdr-app`
+1. `cao-server --terminal tmux|herdr|herdr-app|rex`
 2. `CAO_TERMINAL_BACKEND`
 3. `terminal.backend` in `settings.json` (or `cao config set terminal.backend <name>`)
 4. `tmux`
 
 Session names: `terminal.herdr_session` / `CAO_HERDR_SESSION` (default `cao`) for herdr,
 and `terminal.herdr_app_session` / `CAO_HERDR_APP_SESSION` (default `cao`, never
-`default`) for herdr-app.
+`default`) for herdr-app. On Rex, `terminal.rex_server` / `CAO_REX_SERVER` (default empty:
+CAO's own server) picks the server, `terminal.rex_session` / `CAO_REX_SESSION` (default empty:
+a Rex session per CAO session) names one Rex session for every CAO session's tabs, and CAO's
+blocks carry `cao:<home>:<terminal_id>` labels.
 
 ## How to drive it
 
@@ -174,6 +182,16 @@ Tests: `test/backends/` (for example `test_herdr_backend.py`,
   (`utils/forwarded_env.py:94-99`, `clients/tmux.py:1379-1400`).
 - **CAO raises the global tmux `history-limit` to 50000.** Your own tmux windows on the
   same server get it too ([tmux.md](../tmux.md#scrollback-depth-history-limit)).
+- **Each `CAO_HOME_DIR` has its own Rex server.** With `terminal.rex_server` empty, a
+  cao-server runs a Rex server at `<CAO home>/rex/cao.sock`, so a scratch home gets a
+  scratch server. It keeps running after cao-server stops, and it restores its sessions
+  when the next cao-server starts it: end it with `rex -S unix://<CAO home>/rex/cao.sock
+  server stop --discard --state-dir <CAO home>/rex/state`. Rex keeps that server's runtime files
+  (`runtime.json`, `start.lock`) in your own Rex data folder unless `REX_RUNTIME_DIR` is
+  set ([rex.md](../rex.md#caos-own-server)).
+- **CAO's Rex server keeps the environment it started with.** A `PATH` change in
+  cao-server's environment reaches terminals only after that Rex server is stopped and
+  started again ([rex.md](../rex.md#how-cao-uses-the-server)).
 - **On herdr-app, a native `error` status is ignored.** Inbox delivery also waits about
   10 s after a turn ends, so "delivered at once" isn't what to expect
   ([herdr-app.md](../herdr-app.md#behavior-to-know-about)).
