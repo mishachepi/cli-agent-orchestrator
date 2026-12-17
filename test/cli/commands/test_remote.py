@@ -1081,3 +1081,70 @@ def test_empty_herdr_version_is_fix_not_ok(box, tmp_path):
     checks = checks_by_name(check_box(box, FakeRunner(responses), home))
     assert checks["herdr"].status == "FIX"
     assert checks["cao-server /health"].status == "SKIP"
+
+
+class _ExecRunner:
+    """Records the ssh command `cao remote exec` would run."""
+
+    calls: list[list[str]] = []
+    result = RunResult(0)
+
+    def run_interactive(self, argv: Sequence[str]) -> RunResult:
+        type(self).calls.append(list(argv))
+        return type(self).result
+
+
+@pytest.fixture
+def exec_runner(tmp_path, monkeypatch):
+    monkeypatch.setattr(registry, "CAO_HOME_DIR", tmp_path / "cao")
+    monkeypatch.setattr("cli_agent_orchestrator.cli.commands.remote.Runner", _ExecRunner)
+    _ExecRunner.calls = []
+    _ExecRunner.result = RunResult(0)
+    registry.save(RemoteBox("box", "i-0123456789abcdef", "us-east-1", "work"))
+    return _ExecRunner
+
+
+def test_exec_runs_cao_in_the_box_login_shell(exec_runner):
+    import shlex
+
+    args = ["session", "send", "cao-team", "it's done; rm -rf $HOME", "--async", "--json"]
+    result = CliRunner().invoke(cli, ["remote", "exec", "box", *args])
+    assert result.exit_code == 0, result.output
+    (argv,) = exec_runner.calls
+    assert argv[:-2] == [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ConnectTimeout=10",
+    ]
+    assert argv[-2] == "cao-box"
+    # One level of quoting for the ssh remote shell, one for the login shell it starts.
+    outer = shlex.split(argv[-1])
+    assert outer[:3] == ["exec", "${SHELL:-/bin/sh}", "-lc"]
+    assert shlex.split(outer[3]) == ["cao", *args]
+
+
+def test_exec_passes_the_remote_exit_code_through(exec_runner):
+    exec_runner.result = RunResult(3)
+    assert CliRunner().invoke(cli, ["remote", "exec", "box", "session", "list"]).exit_code == 3
+    exec_runner.result = RunResult(255)
+    assert CliRunner().invoke(cli, ["remote", "exec", "box", "session", "list"]).exit_code == 255
+
+
+def test_exec_reports_a_missing_ssh_binary(exec_runner):
+    exec_runner.result = RunResult(1, stderr="FileNotFoundError")
+    result = CliRunner().invoke(cli, ["remote", "exec", "box", "session", "list"])
+    assert result.exit_code == 1 and "could not run ssh: FileNotFoundError" in result.output
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["remote", "exec", "box"], ["remote", "exec", "other", "session", "list"]],
+    ids=["no command", "unregistered box"],
+)
+def test_exec_refuses_before_running_ssh(exec_runner, argv):
+    assert CliRunner().invoke(cli, argv).exit_code == 2
+    assert exec_runner.calls == []
