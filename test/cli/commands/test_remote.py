@@ -1148,3 +1148,106 @@ def test_exec_reports_a_missing_ssh_binary(exec_runner):
 def test_exec_refuses_before_running_ssh(exec_runner, argv):
     assert CliRunner().invoke(cli, argv).exit_code == 2
     assert exec_runner.calls == []
+
+
+_SSH = ("ssh", "-o", "BatchMode=yes", "-o", "ForwardAgent=no", "-o", "ConnectTimeout=10")
+
+
+def test_plain_ssh_box_round_trip(tmp_path, monkeypatch):
+    monkeypatch.setattr(registry, "CAO_HOME_DIR", tmp_path / "cao")
+    added = CliRunner().invoke(
+        cli, ["remote", "add", "mini", "--host", "mini.example.net", "--user", "dev"]
+    )
+    assert added.exit_code == 0, added.output
+    box = registry.load("mini")
+    assert box == RemoteBox("mini", "", "", "", user="dev", host="mini.example.net")
+    assert box.ssh_host == "dev@mini.example.net"
+    stored = json.loads((tmp_path / "cao" / "remote" / "mini.json").read_text())
+    assert stored["host"] == "mini.example.net"
+    listed = CliRunner().invoke(cli, ["remote", "list"])
+    assert listed.exit_code == 0 and "mini\tmini.example.net\tssh\t-\t-\tdev" in listed.output
+
+
+def test_plain_ssh_box_without_a_user_lets_ssh_choose():
+    assert RemoteBox("mini", "", "", "", host="192.0.2.7").ssh_host == "192.0.2.7"
+
+
+def test_ec2_registration_file_has_no_host_field(box, tmp_path, monkeypatch):
+    monkeypatch.setattr(registry, "CAO_HOME_DIR", tmp_path / "cao")
+    assert box.ssh_host == "cao-box-1"
+    assert "host" not in json.loads(registry.save(box).read_text())
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        [],
+        ["--instance-id", "i-0123456789abcdef", "--region", "us-east-1"],
+        ["--host", "mini.example.net", "--region", "us-east-1"],
+        ["--host", ""],
+        ["--host", "-oProxyCommand=touch /tmp/x"],
+        ["--host", "dev@mini.example.net"],
+        ["--host", "mini example"],
+        ["--host", "mini.example.net", "--user", "Dev;id"],
+    ],
+)
+def test_add_refuses_a_registration_that_is_neither_kind(options, tmp_path, monkeypatch):
+    monkeypatch.setattr(registry, "CAO_HOME_DIR", tmp_path / "cao")
+    assert CliRunner().invoke(cli, ["remote", "add", "mini", *options]).exit_code == 2
+    assert registry.list_boxes() == []
+
+
+def test_plain_ssh_box_check_needs_no_aws_tooling():
+    box = RemoteBox("mini", "", "", "", user="dev", host="mini.example.net")
+    runner = FakeRunner()
+    checks = check_box(box, runner)
+    assert [(check.status, check.name) for check in checks] == [
+        ("OK", "ssh-connect"),
+        ("OK", "cao-server /health"),
+    ]
+    assert runner.argv == [
+        (*_SSH, "dev@mini.example.net", "true"),
+        (*_SSH, "dev@mini.example.net", "curl", "-fsS", "http://127.0.0.1:9889/health"),
+    ]
+
+
+def test_plain_ssh_box_check_stops_when_ssh_fails():
+    box = RemoteBox("mini", "", "", "", host="mini.example.net")
+    runner = FakeRunner({(*_SSH, "mini.example.net", "true"): RunResult(255)})
+    checks = check_box(box, runner)
+    assert [(check.status, check.name) for check in checks] == [
+        ("FIX", "ssh-connect"),
+        ("SKIP", "cao-server /health"),
+    ]
+    assert len(runner.argv) == 1
+
+
+def test_plain_ssh_box_check_reports_a_stopped_server():
+    box = RemoteBox("mini", "", "", "", host="mini.example.net")
+    health = (*_SSH, "mini.example.net", "curl", "-fsS", "http://127.0.0.1:9889/health")
+    checks = check_box(box, FakeRunner({health: RunResult(7)}))
+    assert [(check.status, check.name) for check in checks] == [
+        ("OK", "ssh-connect"),
+        ("FIX", "cao-server /health"),
+    ]
+
+
+def test_connect_refuses_a_plain_ssh_box(tmp_path, monkeypatch):
+    monkeypatch.setattr(registry, "CAO_HOME_DIR", tmp_path / "cao")
+    registry.save(RemoteBox("mini", "", "", "", host="mini.example.net"))
+    result = CliRunner().invoke(cli, ["remote", "connect", "mini", "--yes", "--no-attach"])
+    assert result.exit_code == 1 and "plain SSH box" in result.output
+
+
+def test_exec_reaches_a_plain_ssh_box_at_its_address(exec_runner):
+    registry.save(RemoteBox("mini", "", "", "", user="dev", host="mini.example.net"))
+    assert CliRunner().invoke(cli, ["remote", "exec", "mini", "session", "list"]).exit_code == 0
+    assert exec_runner.calls[0][-2] == "dev@mini.example.net"
+
+
+def test_remove_unregisters_a_plain_ssh_box(tmp_path, monkeypatch):
+    monkeypatch.setattr(registry, "CAO_HOME_DIR", tmp_path / "cao")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    registry.save(RemoteBox("mini", "", "", "", host="mini.example.net"))
+    assert CliRunner().invoke(cli, ["remote", "remove", "mini"]).exit_code == 0
+    assert registry.list_boxes() == []

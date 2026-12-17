@@ -572,6 +572,12 @@ def connect(
 
     ``confirm`` answers host-key replacements under ``--rekey``; it defaults to ``ask``.
     """
+    if box.host:
+        raise ConnectError(
+            f"remote box '{box.name}' is a plain SSH box: connect sets up SSM access, which it "
+            f"does not use. Reach it with 'ssh {box.ssh_host}', and run cao on it with "
+            f"'cao remote exec {box.name} ...'"
+        )
     checks = check_box(box, runner, home)
     for check in checks:
         tell(check.rendered())

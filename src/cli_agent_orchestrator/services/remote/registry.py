@@ -16,6 +16,8 @@ PROFILE_RE = re.compile(r"^[A-Za-z0-9_.@+][A-Za-z0-9_.@+:/-]{0,255}$")
 INSTANCE_RE = re.compile(r"^i-[0-9a-f]{8,17}$")
 REGION_RE = re.compile(r"^[a-z]{2}(?:-gov)?-[a-z]+-\d+$")
 USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+# A DNS name or IPv4 address. No leading '-', so ssh can never read it as an option.
+HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 
 
 class RemoteConfigError(ValueError):
@@ -30,12 +32,27 @@ class RemoteBox:
     aws_profile: str
     mode: str = "herdr"
     user: str = ""
+    # Set for a plain SSH box: a machine reached at this address with the user's
+    # own SSH setup, with no AWS instance behind it.
+    host: str = ""
 
     def __post_init__(self) -> None:
         if not NAME_RE.fullmatch(self.name):
             raise RemoteConfigError("box must match [a-z0-9-]{1,32}")
         if self.name.endswith("-dash"):
             raise RemoteConfigError("box name must not end in -dash")
+        if self.host:
+            if self.instance_id or self.region or self.aws_profile:
+                raise RemoteConfigError(
+                    "a plain SSH box takes a host and no instance id, region or profile"
+                )
+            if not HOST_RE.fullmatch(self.host):
+                raise RemoteConfigError("host must be a DNS name or an IPv4 address")
+            if self.mode not in {"herdr", "tmux"}:
+                raise RemoteConfigError("mode must be herdr or tmux")
+            if self.user and not USER_RE.fullmatch(self.user):
+                raise RemoteConfigError("user must match [a-z_][a-z0-9_-]{0,31}")
+            return
         if not INSTANCE_RE.fullmatch(self.instance_id):
             raise RemoteConfigError("instance id must look like i-0123456789abcdef")
         if not REGION_RE.fullmatch(self.region):
@@ -50,6 +67,13 @@ class RemoteBox:
             object.__setattr__(self, "user", f"cao-{self.mode}")
         elif not USER_RE.fullmatch(self.user):
             raise RemoteConfigError("user must match [a-z_][a-z0-9_-]{0,31}")
+
+    @property
+    def ssh_host(self) -> str:
+        """What ssh is told to connect to: the managed ``cao-<box>`` host, or the plain address."""
+        if not self.host:
+            return f"cao-{self.name}"
+        return f"{self.user}@{self.host}" if self.user else self.host
 
 
 def registry_dir() -> Path:
@@ -68,21 +92,17 @@ def path_for(name: str) -> Path:
 def save(box: RemoteBox) -> Path:
     target = path_for(box.name)
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    data = (
-        json.dumps(
-            {
-                "instance_id": box.instance_id,
-                "mode": box.mode,
-                "name": box.name,
-                "profile": box.aws_profile,
-                "region": box.region,
-                "user": box.user,
-            },
-            sort_keys=True,
-            indent=2,
-        )
-        + "\n"
-    ).encode()
+    fields = {
+        "instance_id": box.instance_id,
+        "mode": box.mode,
+        "name": box.name,
+        "profile": box.aws_profile,
+        "region": box.region,
+        "user": box.user,
+    }
+    if box.host:
+        fields["host"] = box.host
+    data = (json.dumps(fields, sort_keys=True, indent=2) + "\n").encode()
     fd, temporary = tempfile.mkstemp(prefix=f".{box.name}.", dir=target.parent)
     try:
         os.fchmod(fd, 0o600)

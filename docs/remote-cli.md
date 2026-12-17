@@ -141,10 +141,29 @@ stays), and two for an invalid or unregistered name or when the registration
 file cannot be removed. That last exit two can come after the managed SSH
 entries were already removed.
 
+## Plain SSH boxes
+
+A machine you already reach with plain SSH, such as another computer on your
+own network or VPN, registers with its address instead of the AWS options:
+
+```bash
+cao remote add mini --host mini.example.net --user dev
+cao remote check mini
+cao remote exec mini session list
+```
+
+`--host` takes a DNS name or an IPv4 address. `--user` is optional; without it
+SSH picks the user. CAO runs `ssh dev@mini.example.net` with your own SSH
+configuration and keys, and writes nothing to `~/.ssh`. `check` runs two
+checks for such a box: that SSH connects without a prompt, and that
+`cao-server` on the box answers `/health`. `connect` refuses a plain SSH box,
+because there is no SSM access to set up. `list` shows it as
+`<box> <host> ssh - - <user>`.
+
 ## Run a cao command on a box
 
 `cao remote exec <box> <cao arguments>` runs `cao` with those arguments on the
-box, over SSH host `cao-<box>`, and passes its output and exit code through:
+box, over SSH host `cao-<box>` (or a plain SSH box's own address), and passes its output and exit code through:
 
 ```bash
 cao remote exec box session list

@@ -87,11 +87,47 @@ def _tmux_supported(result: RunResult) -> bool:
     return _ok(result) and match is not None and tuple(map(int, match.groups())) >= (3, 3)
 
 
+def _check_ssh_box(box: RemoteBox, runner: Runner) -> list[Check]:
+    """A plain SSH box needs no AWS tooling: SSH must answer and cao-server be healthy."""
+    ssh = [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ConnectTimeout=10",
+        box.ssh_host,
+    ]
+    connected = _ok(runner.run([*ssh, "true"]))
+    checks = [
+        Check(
+            "OK" if connected else "FIX",
+            "ssh-connect",
+            "connected" if connected else f"SSH connection to {box.ssh_host} failed",
+        )
+    ]
+    if not connected:
+        checks.append(Check("SKIP", "cao-server /health", "needs SSH first"))
+        return checks
+    healthy = _ok(runner.run([*ssh, "curl", "-fsS", "http://127.0.0.1:9889/health"]))
+    checks.append(
+        Check(
+            "OK" if healthy else "FIX",
+            "cao-server /health",
+            "healthy" if healthy else "start cao-server on the box",
+        )
+    )
+    return checks
+
+
 def check_box(
     box: RemoteBox, runner: Runner | None = None, home: Path | None = None
 ) -> list[Check]:
     """Check prerequisites without changing local or remote state."""
     runner = runner or Runner()
+    if box.host:
+        return _check_ssh_box(box, runner)
     home = home or Path.home()
     checks: list[Check] = []
     aws = runner.run(["aws", "--version"])
