@@ -1,6 +1,7 @@
 """Session commands for CLI Agent Orchestrator."""
 
 import json
+import os
 import sys
 import time
 from urllib.parse import quote
@@ -14,6 +15,9 @@ from cli_agent_orchestrator.utils.terminal import poll_until_done
 
 # Default poll timeout for sync send (seconds). Pass --timeout to override.
 _DEFAULT_SEND_TIMEOUT = 300
+
+# Inbox sender recorded for `send --queue` from outside a CAO terminal.
+_QUEUE_SENDER = "cao-session-send"
 
 
 def _get_sessions():
@@ -282,8 +286,19 @@ def status(session_name, terminal_id, workers, as_json):
     default=None,
     help=f"Timeout in seconds (default: {_DEFAULT_SEND_TIMEOUT}s; ignored with --async)",
 )
-def send(session_name, message, terminal_id, is_async, timeout):
+@click.option(
+    "--queue",
+    "queue",
+    is_flag=True,
+    help="Put the message in the terminal's inbox; it is delivered when the terminal is next idle.",
+)
+def send(session_name, message, terminal_id, is_async, timeout, queue):
     """Send a message to a session's conductor (or specific terminal).
+
+    Without --queue the terminal must be idle, and the command waits for the
+    reply. --queue leaves the message in the terminal's inbox and returns: a
+    busy terminal receives it when it finishes its turn, and nothing is read
+    back.
 
     Requires a running cao-server.
     """
@@ -293,6 +308,27 @@ def send(session_name, message, terminal_id, is_async, timeout):
         else:
             conductor, _ = _resolve_conductor(session_name)
             target_id = conductor["id"]
+
+        if queue:
+            queued = api_http.post(
+                f"{API_BASE_URL}/terminals/{target_id}/inbox/messages",
+                params={
+                    "sender_id": os.environ.get("CAO_TERMINAL_ID") or _QUEUE_SENDER,
+                    "message": message,
+                },
+            )
+            queued.raise_for_status()
+            queued_payload = queued.json()
+            queued_payload = queued_payload if isinstance(queued_payload, dict) else {}
+            if queued_payload.get("success") is False:
+                raise click.ClickException(
+                    f"Message to terminal {target_id} was not delivered: "
+                    f"{queued_payload.get('error') or queued_payload.get('delivery')}"
+                )
+            click.echo(
+                f"Message for terminal {target_id}: {queued_payload.get('delivery') or 'queued'}"
+            )
+            return
 
         status_resp = api_http.get(f"{API_BASE_URL}/terminals/{target_id}")
         status_resp.raise_for_status()
