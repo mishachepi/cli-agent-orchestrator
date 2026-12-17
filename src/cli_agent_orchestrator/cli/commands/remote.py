@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import shlex
 import sys
 from pathlib import Path
+from typing import Sequence
 
 import click
 
@@ -183,3 +185,45 @@ def connect_cmd(box: str, no_attach: bool, yes: bool, rekey: bool) -> None:
     except (ConnectError, OSError, UnicodeError) as exc:
         click.echo(str(exc), err=True)
         raise click.exceptions.Exit(1) from exc
+
+
+def exec_argv(box: RemoteBox, cao_args: Sequence[str]) -> list[str]:
+    """The ssh command that runs ``cao CAO_ARGS`` on a box."""
+    # cao is in the box user's ~/.local/bin, which only a login shell puts on PATH.
+    command = shlex.join(["cao", *cao_args])
+    return [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ConnectTimeout=10",
+        f"cao-{box.name}",
+        f'exec "${{SHELL:-/bin/sh}}" -lc {shlex.quote(command)}',
+    ]
+
+
+@remote.command(
+    "exec",
+    context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False},
+)
+@click.argument("box")
+@click.argument("cao_args", nargs=-1, type=click.UNPROCESSED)
+def exec_cmd(box: str, cao_args: tuple[str, ...]) -> None:
+    """Run a cao command on a registered box.
+
+    Everything after BOX goes to the remote cao unchanged. Its output and exit
+    code pass through; an unreachable box exits with ssh's status, 255.
+    """
+    if not cao_args:
+        raise click.UsageError("give the cao command to run, e.g. 'session list'")
+    try:
+        remote_box = load(box)
+    except RemoteConfigError as exc:
+        raise click.UsageError(str(exc)) from exc
+    result = Runner().run_interactive(exec_argv(remote_box, cao_args))
+    if result.stderr:
+        click.echo(f"could not run ssh: {result.stderr}", err=True)
+    if result.returncode:
+        raise click.exceptions.Exit(result.returncode)
