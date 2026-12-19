@@ -15,9 +15,13 @@ import os
 import secrets
 import threading
 import time
-from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
+from cli_agent_orchestrator.backends.app_common import (
+    cao_home_label,
+    is_provider_session_key,
+    terminal_env,
+)
 from cli_agent_orchestrator.backends.base import (
     InputNotSentError,
     TerminalBackend,
@@ -85,17 +89,6 @@ HC_STATUS_TO_TERMINAL_STATUS: Dict[str, TerminalStatus] = {
 }
 
 
-def cao_home_label() -> str:
-    """This server's identity among cao-servers sharing a core: the first 16 hex
-    of the SHA-256 of its resolved CAO home directory (``CAO_HOME_DIR``). Two
-    servers with different homes have separate databases, so neither may see,
-    reconcile, or kill the other's terminals."""
-    from cli_agent_orchestrator import constants
-
-    home = Path(constants.CAO_HOME_DIR).resolve()
-    return hashlib.sha256(str(home).encode("utf-8")).hexdigest()[:16]
-
-
 def space_id_for(session_name: str) -> str:
     """Stable Herdr space id for a CAO session (no storage needed)."""
     return "sp" + hashlib.sha256(f"cao:{session_name}".encode("utf-8")).hexdigest()[:32]
@@ -115,19 +108,6 @@ def _terminals_in(node: Any) -> List[str]:
     for child in node.get("children") or []:
         found.extend(_terminals_in(child))
     return found
-
-
-def _is_provider_session_key(key: str) -> bool:
-    """Provider-session variables (``CLAUDECODE``, ``CODEX_*``...) of the process
-    that starts the core. Every terminal inherits the core's environment, and
-    these make an agent CLI think it is nested in another session. Same prefixes
-    and allowlist tmux keeps out of its sessions; the operator's own ``PATH`` and
-    friends stay."""
-    from cli_agent_orchestrator.clients.tmux import TmuxClient
-
-    if key in TmuxClient._BLOCKED_PREFIX_ALLOWLIST:
-        return False
-    return key.startswith(TmuxClient._BLOCKED_ENV_PREFIXES)
 
 
 class HerdrAppBackend(TerminalBackend):
@@ -165,7 +145,7 @@ class HerdrAppBackend(TerminalBackend):
 
         if self._client is None:
             self._client = HcRpcClient(self._session)
-            self._client.start_server(drop_env=_is_provider_session_key)
+            self._client.start_server(drop_env=is_provider_session_key)
         try:
             self._client.hello()
         except HcProtocolError as exc:
@@ -243,23 +223,7 @@ class HerdrAppBackend(TerminalBackend):
     def _env(
         self, terminal_id: str, session_name: str, extra_env: Optional[Dict[str, str]]
     ) -> Dict[str, str]:
-        """Same policy as HerdrBackend._build_env_args, as a dict (values travel as JSON)."""
-        from cli_agent_orchestrator.clients.tmux import TmuxClient
-        from cli_agent_orchestrator.utils.mcp_resolution import cao_server_env
-
-        env: Dict[str, str] = dict(cao_server_env())
-        for key, value in (extra_env or {}).items():
-            if TmuxClient._is_blocked_env_key(key):
-                logger.warning("Dropping forwarded env var with blocked key: %s", key)
-                continue
-            if len(value.encode("utf-8")) >= TmuxClient._MAX_ENV_VALUE_BYTES:
-                logger.warning("Dropping forwarded env var %s -- exceeds byte cap", key)
-                continue
-            env[key] = value
-        env["CAO_TERMINAL_ID"] = terminal_id  # identity last, so it always wins
-        env["CAO_SESSION_NAME"] = session_name
-        env["HISTFILE"] = "/dev/null"
-        return env
+        return terminal_env(terminal_id, session_name, extra_env)
 
     def _run_terminal(
         self,
