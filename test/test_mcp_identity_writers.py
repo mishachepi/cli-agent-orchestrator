@@ -211,7 +211,7 @@ ALLOWED: Dict[str, str] = {
     "clients/tmux.py::create_window": EXPORTS_REAL_ID,
     "clients/tmux.py::create_pane": EXPORTS_REAL_ID,
     "backends/herdr_backend.py::_build_env_args": EXPORTS_REAL_ID,
-    "backends/herdr_app_backend.py::_env": EXPORTS_REAL_ID,
+    "backends/app_common.py::terminal_env": EXPORTS_REAL_ID,
     # -- reads of the caller's own identity --------------------------------
     "cli/commands/backlog.py::guarded": (
         "reads the terminal ID only to refuse operator CLI mutations inside a terminal"
@@ -263,7 +263,7 @@ ALLOWED: Dict[str, str] = {
 #: one of these changes, re-read the site and update the number with its reason.
 ALLOWED_OCCURRENCES: Dict[str, int] = {
     "agent_plugins/mcp_delivery.py::_deliverable": 0,
-    "backends/herdr_app_backend.py::_env": 1,
+    "backends/app_common.py::terminal_env": 1,
     "backends/herdr_backend.py::_build_env_args": 1,
     "cli/commands/backlog.py::guarded": 1,
     "cli/commands/task.py::_user_actor": 1,

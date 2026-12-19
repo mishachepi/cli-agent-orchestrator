@@ -22,6 +22,14 @@ from cli_agent_orchestrator.backends.herdr_app_backend import (
 from cli_agent_orchestrator.clients.hc_rpc import HcSubscription
 from cli_agent_orchestrator.models.terminal import TerminalStatus
 
+# Seams to the rest of CAO, bound here so tests patch them on this module.
+from cli_agent_orchestrator.services.event_inbox_common import drop_ghost_row as _drop_ghost_row
+from cli_agent_orchestrator.services.event_inbox_common import note_activity as _note_activity
+from cli_agent_orchestrator.services.event_inbox_common import record_status as _record_status_at
+from cli_agent_orchestrator.services.event_inbox_common import rows_by_session as _rows_by_session
+from cli_agent_orchestrator.services.event_inbox_common import rows_for as _rows_for
+from cli_agent_orchestrator.services.event_inbox_common import teardown as _teardown
+
 logger = logging.getLogger(__name__)
 
 SILENCE_LIMIT_S = 45.0  # three 15 s heartbeats
@@ -34,78 +42,9 @@ BACKOFF_MAX_S = 30
 SETTLE_RETRY_S = 10.5
 
 
-# --- Seams to the rest of CAO (patched in tests; imports local to avoid cycles) ---
-
-
-def _teardown(terminal_id: str, end_reason: str) -> None:
-    """Tear down a CAO terminal whose program finished, unless CAO is already doing so.
-
-    CAO's own deletes end in the same ``finished`` event. A single-terminal
-    delete unregisters the terminal before killing it, so its event is never
-    mapped. Session teardown kills first, but holds the session's lifecycle
-    lock from ``kill_session`` until its rows are gone: taking that lock and
-    finding the row still there means no CAO delete owns this terminal.
-    """
-    from cli_agent_orchestrator.clients import database
-    from cli_agent_orchestrator.services.herdr_inbox_service import (
-        _retain_deferred_failure_tombstone,
-    )
-    from cli_agent_orchestrator.services.session_lock import session_lifecycle_lock
-
-    # This holds session_lifecycle_lock, which is not reentrant, so it calls
-    # the unlocked inner teardown rather than the locked delete_terminal (#1468).
-    from cli_agent_orchestrator.services.terminal_service import (
-        _delete_terminal_locked as delete_terminal,
-    )
-
-    if not database.terminal_exists(terminal_id):
-        return
-    row = database.get_terminal_metadata(terminal_id)
-    if row is None:
-        return
-    with session_lifecycle_lock(str(row["tmux_session"])):
-        if not database.terminal_exists(terminal_id):
-            return  # a session teardown deleted it while this waited
-        if _retain_deferred_failure_tombstone(terminal_id):
-            return
-        delete_terminal(terminal_id, end_reason=end_reason)
-
-
-def _drop_ghost_row(terminal_id: str) -> None:
-    from cli_agent_orchestrator.services.herdr_inbox_service import (
-        _delete_ghost_terminal_row,
-        _retain_deferred_failure_tombstone,
-    )
-
-    if not _retain_deferred_failure_tombstone(terminal_id):
-        _delete_ghost_terminal_row(terminal_id)
-
-
 def _record_status(terminal_id: str, status: TerminalStatus) -> None:
-    from cli_agent_orchestrator.clients.database import record_launch_status_event
-
-    record_launch_status_event(terminal_id, status.value, datetime.now(timezone.utc))
-
-
-def _note_activity(terminal_id: str) -> None:
-    from cli_agent_orchestrator.services.status_monitor import status_monitor
-
-    status_monitor.note_native_activity(terminal_id)
-
-
-def _rows_by_session() -> Dict[str, List[Dict[str, Any]]]:
-    from cli_agent_orchestrator.clients.database import list_all_terminals
-
-    sessions: Dict[str, List[Dict[str, Any]]] = {}
-    for row in list_all_terminals():
-        sessions.setdefault(str(row["tmux_session"]), []).append(row)
-    return sessions
-
-
-def _rows_for(session_name: str) -> List[Dict[str, Any]]:
-    from cli_agent_orchestrator.clients.database import list_terminals_by_session
-
-    return list_terminals_by_session(session_name)
+    # The clock is read here, from this module's ``datetime``, which tests replace.
+    _record_status_at(terminal_id, status, datetime.now(timezone.utc))
 
 
 class HerdrAppInboxService:
