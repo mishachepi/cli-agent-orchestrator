@@ -1287,6 +1287,157 @@ Prompt.
         mock_status_monitor.get_status.assert_not_called()
 
 
+class TestExecuteFlowSessionAndBusyCheck:
+    """The ``session`` and ``working_directory`` keys, and what the busy check counts as busy."""
+
+    @pytest.fixture
+    def run(self, tmp_path):
+        """Patch everything execute_flow reaches; return (patches, run(frontmatter) -> result)."""
+        with (
+            patch("cli_agent_orchestrator.services.flow_service.db_get_flow") as db_get,
+            patch("cli_agent_orchestrator.services.flow_service.db_update_flow_run_times"),
+            patch("cli_agent_orchestrator.services.flow_service.get_backend") as get_backend,
+            patch(
+                "cli_agent_orchestrator.services.flow_service.list_current_session_terminals"
+            ) as list_terminals,
+            patch("cli_agent_orchestrator.services.flow_service.status_monitor") as monitor,
+            patch("cli_agent_orchestrator.services.flow_service.provider_manager"),
+            patch("cli_agent_orchestrator.services.flow_service.delete_terminals_by_ids"),
+            patch("cli_agent_orchestrator.services.flow_service.create_terminal") as create,
+            patch("cli_agent_orchestrator.services.flow_service.send_input") as send_input,
+            patch(
+                "cli_agent_orchestrator.services.flow_service.create_inbox_message"
+            ) as create_message,
+            patch("cli_agent_orchestrator.services.inbox_service.inbox_service") as inbox,
+        ):
+            create.return_value = MagicMock(id="new-terminal")
+            mocks = MagicMock(
+                backend=get_backend.return_value,
+                list_terminals=list_terminals,
+                monitor=monitor,
+                create=create,
+                send_input=send_input,
+                create_message=create_message,
+                inbox=inbox,
+            )
+
+            async def run_flow(extra_frontmatter: str = "") -> bool:
+                path = tmp_path / "f.md"
+                path.write_text(
+                    "---\nname: f\nschedule: '* * * * *'\nagent_profile: developer\n"
+                    f"{extra_frontmatter}---\nPrompt.\n"
+                )
+                db_get.return_value = Flow(
+                    name="f",
+                    file_path=str(path),
+                    schedule="* * * * *",
+                    agent_profile="developer",
+                    provider="claude_code",
+                    script="",
+                    enabled=True,
+                    next_run=datetime.now(),
+                )
+                return await execute_flow("f")
+
+            yield mocks, run_flow
+
+    @pytest.mark.asyncio
+    async def test_a_conductor_waiting_for_an_answer_is_not_recycled(self, run):
+        mocks, run_flow = run
+        mocks.backend.session_exists.return_value = True
+        mocks.list_terminals.return_value = [{"id": "conductor"}]
+        mocks.monitor.get_status.return_value = TerminalStatus.WAITING_USER_ANSWER
+
+        assert await run_flow() is False
+        mocks.backend.kill_session.assert_not_called()
+        mocks.create.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_the_busy_check_logs_the_status_it_read(self, run, caplog):
+        mocks, run_flow = run
+        mocks.backend.session_exists.return_value = True
+        mocks.list_terminals.return_value = [{"id": "conductor"}]
+        mocks.monitor.get_status.return_value = TerminalStatus.COMPLETED
+
+        with caplog.at_level("INFO", logger="cli_agent_orchestrator.services.flow_service"):
+            assert await run_flow() is True
+
+        assert "terminal conductor is completed" in caplog.text
+        mocks.backend.kill_session.assert_called_once_with("cao-flow-f")
+
+    @pytest.mark.asyncio
+    async def test_a_named_session_gets_the_prompt_in_its_conductors_inbox(self, run):
+        mocks, run_flow = run
+        mocks.backend.session_exists.return_value = True
+        mocks.list_terminals.return_value = [{"id": "conductor"}, {"id": "worker"}]
+        # Even a busy conductor gets the prompt: the inbox holds it until the agent is ready.
+        mocks.monitor.get_status.return_value = TerminalStatus.PROCESSING
+
+        assert await run_flow("session: assistant\n") is True
+
+        mocks.backend.session_exists.assert_called_once_with("cao-assistant")
+        mocks.create_message.assert_called_once_with(
+            "flow-f", "conductor", "Prompt.", is_system_notice=True
+        )
+        mocks.inbox.deliver_pending.assert_called_once_with("conductor")
+        mocks.backend.kill_session.assert_not_called()
+        mocks.create.assert_not_called()
+        mocks.send_input.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_named_session_that_is_gone_is_started_in_the_working_directory(
+        self, run, tmp_path
+    ):
+        mocks, run_flow = run
+        mocks.backend.session_exists.return_value = False
+        mocks.list_terminals.return_value = []
+
+        assert await run_flow(f"session: cao-assistant\nworking_directory: {tmp_path}\n")
+
+        create_kwargs = mocks.create.call_args.kwargs
+        assert create_kwargs["session_name"] == "cao-assistant"
+        assert create_kwargs["new_session"] is True
+        assert create_kwargs["working_directory"] == str(tmp_path)
+        mocks.send_input.assert_called_once_with("new-terminal", "Prompt.")
+        mocks.create_message.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_named_session_without_a_cao_terminal_is_left_alone(self, run):
+        mocks, run_flow = run
+        mocks.backend.session_exists.return_value = True
+        mocks.list_terminals.return_value = []
+
+        assert await run_flow("session: assistant\n") is False
+        mocks.backend.kill_session.assert_not_called()
+        mocks.create.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_the_flow_session_starts_in_the_working_directory(self, run, tmp_path):
+        mocks, run_flow = run
+        mocks.backend.session_exists.return_value = False
+        mocks.list_terminals.return_value = []
+
+        assert await run_flow(f"working_directory: {tmp_path}\n") is True
+
+        create_kwargs = mocks.create.call_args.kwargs
+        assert create_kwargs["session_name"] == "cao-flow-f"
+        assert create_kwargs["working_directory"] == str(tmp_path)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "frontmatter",
+        ["session: 'two words'\n", "session: [a, b]\n", "working_directory: 42\n"],
+    )
+    async def test_a_bad_session_or_working_directory_fails_the_run(self, run, frontmatter):
+        mocks, run_flow = run
+        mocks.backend.session_exists.return_value = False
+        mocks.list_terminals.return_value = []
+
+        with pytest.raises(ValueError):
+            await run_flow(frontmatter)
+        mocks.create.assert_not_called()
+
+
 class TestExecuteFlowAdvancesScheduleOnFailure:
     """Regression for #874: a failed run must still move ``next_run`` forward.
 
