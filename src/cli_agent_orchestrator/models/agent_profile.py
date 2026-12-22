@@ -446,7 +446,8 @@ class AgentProfile(BaseModel):
 
     # Claude Code-only. Per-agent Claude Code knobs mapped to CLI flags at
     # launch: {"effort": "<low|medium|high|xhigh>"} -> `--effort <level>` and
-    # {"fallback_model": "<model>"} -> `--fallback-model <model>`. Lets a
+    # {"fallback_model": "<model>"} -> `--fallback-model <model>` and
+    # {"add_dirs": ["<dir>"]} -> `--add-dir <dir>` per entry. Lets a
     # profile set per-agent reasoning effort without relying on the
     # machine-global `effortLevel` in ~/.claude/settings.json. This is the
     # Claude analog of codexConfig for the codex provider; the top-level

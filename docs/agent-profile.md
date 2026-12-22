@@ -94,7 +94,10 @@ portable and make profile listings useful.
 - `codexConfig` (object): inline Codex configuration overrides.
 - `claudeConfig` (object): inline Claude Code launch flags; `{"effort":
   "<low|medium|high|xhigh>"}` maps to `--effort <level>` and
-  `{"fallback_model": "<model>"}` to `--fallback-model <model>`. The Claude
+  `{"fallback_model": "<model>"}` to `--fallback-model <model>`.
+  `{"add_dirs": ["~/repo"]}` passes `--add-dir` per entry, so the agent also
+  gets the files, `.claude/skills/` and `CLAUDE.md` of that directory. Trust the
+  directory in Claude Code first, or the launch stops at its trust prompt. The Claude
   analog of `codexConfig`; the top-level `model` field still maps to `--model`.
 - `kiroConfig` (object): Kiro CLI launch knobs; `{"effort": "<level>"}` is the
   `--effort <level>` a Kiro v3 launch passes, probed from the wrapper's help

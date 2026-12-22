@@ -1896,6 +1896,20 @@ class TestClaudeCodeProviderClaudeConfig:
         assert "--fallback-model sonnet" in command
 
     @patch("cli_agent_orchestrator.providers.claude_code.agent_profiles.load_agent_profile")
+    def test_build_command_adds_dirs_from_claude_config(self, mock_load):
+        mock_load.return_value = AgentProfile(
+            name="agent", description="d", claudeConfig={"add_dirs": ["/vault", "~/repo"]}
+        )
+
+        command = ClaudeCodeProvider("tid", "sess", "win", "agent")._build_claude_command()
+
+        assert f"--add-dir /vault --add-dir {os.path.expanduser('~/repo')}" in command
+        # The export has to follow the unset, which drops every CLAUDE* variable.
+        assert command.index("unset ") < command.index(
+            "export CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"
+        )
+
+    @patch("cli_agent_orchestrator.providers.claude_code.agent_profiles.load_agent_profile")
     def test_build_command_omits_effort_when_claude_config_absent(self, mock_load):
         mock_profile = MagicMock()
         mock_profile.model = None
