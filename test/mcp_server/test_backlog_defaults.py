@@ -87,10 +87,11 @@ def disabled_output(tmp_path_factory, request):
 
 def test_disabled_config_output_is_byte_identical_to_base(disabled_output):
     _, output = disabled_output
-    # Re-pinned by PR #1657, which adds `memory.role_family.enabled = false` to `cao config list`.
+    # Re-pinned for the rex backend, which adds `terminal.rex_binary`, `terminal.rex_server` and
+    # `terminal.rex_session` to `cao config list`.
     assert (
         hashlib.sha256(bytes.fromhex(output["config"])).hexdigest()
-        == "c44e4828ac7cb83030c0463d5eb5831f5fc33a2bacc3785e56ef35b826fc7007"
+        == "0a0ded0279a573afe09abf39fc16921f7faa16fecab94d5dd4151ca366067ae0"
     )
 
 

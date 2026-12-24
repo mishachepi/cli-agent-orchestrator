@@ -66,7 +66,7 @@ first.
 
 ## How a user reaches it
 
-- `cao-server` (flags: `--host`, `--port`, `--terminal tmux|herdr|herdr-app`,
+- `cao-server` (flags: `--host`, `--port`, `--terminal tmux|herdr|herdr-app|rex`,
   `--agents-dir`, `--decision <point>=off|shadow|on`).
 - `cao init`, `cao info`, `cao --version`.
 - `cao backlog status` and the operator commands in the backlog walkthrough.
@@ -111,6 +111,7 @@ curl -s "http://localhost:${CAO_API_PORT:-9889}/health" | python3 -m json.tool
         "cao": "ok",
         "herdr": "ok",
         "herdr-core": "unavailable",
+        "rex": "unavailable",
         "claude": "unavailable"
     }
 }

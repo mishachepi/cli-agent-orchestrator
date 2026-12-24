@@ -581,7 +581,7 @@ class TestCoordinatesAreShapeGated:
         assert calls_per_file == {
             "utils/mcp_resolution.py": 1,
             "backends/herdr_backend.py": 1,
-            "backends/herdr_app_backend.py": 1,
+            "backends/app_common.py": 1,
         }
 
 
