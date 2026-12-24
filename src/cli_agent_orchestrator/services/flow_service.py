@@ -18,6 +18,7 @@ from apscheduler.triggers.cron import CronTrigger  # type: ignore
 
 from cli_agent_orchestrator.backends.registry import get_backend
 from cli_agent_orchestrator.clients.database import create_flow as db_create_flow
+from cli_agent_orchestrator.clients.database import create_inbox_message
 from cli_agent_orchestrator.clients.database import delete_flow as db_delete_flow
 from cli_agent_orchestrator.clients.database import delete_terminals_by_ids
 from cli_agent_orchestrator.clients.database import get_flow as db_get_flow
@@ -44,6 +45,7 @@ from cli_agent_orchestrator.services.terminal_service import (
     should_retain_deferred_failure_tombstone,
 )
 from cli_agent_orchestrator.utils.template import render_template
+from cli_agent_orchestrator.utils.terminal import ensure_session_prefix, validate_tmux_name
 
 logger = logging.getLogger(__name__)
 
@@ -517,10 +519,37 @@ def enable_flow(name: str) -> bool:
 
 
 def _is_terminal_busy(terminal_id: str) -> bool:
+    """Whether recycling would cut off the conductor's turn.
+
+    A conductor that waits for an answer is mid-turn too. A status that cannot be
+    read counts as not busy, so a terminal whose provider is gone does not hold
+    its flow back for good. The status is logged: it is the only trace of why a
+    run recycled a session or skipped it.
+    """
     try:
-        return status_monitor.get_status(terminal_id) == TerminalStatus.PROCESSING
-    except Exception:
+        terminal_status = status_monitor.get_status(terminal_id)
+    except Exception as e:
+        logger.warning(f"Flow busy check could not read the status of {terminal_id}: {e}")
         return False
+    logger.info(f"Flow busy check: terminal {terminal_id} is {terminal_status.value}")
+    return terminal_status in (  # subset-ok: only a running turn or an open question is busy
+        TerminalStatus.PROCESSING,
+        TerminalStatus.WAITING_USER_ANSWER,
+    )
+
+
+def _queue_prompt(flow_name: str, terminal_id: str, prompt: str) -> None:
+    """Put the prompt in the terminal's inbox and try to hand it over now.
+
+    The inbox delivers only to a ready agent, so a run never types into a turn in
+    progress. A prompt that waits is delivered by the inbox's next status event or
+    reconciliation sweep, in the server, also when ``cao schedule run`` queued it.
+    """
+    from cli_agent_orchestrator.services.inbox_service import inbox_service
+
+    # A system notice: no terminal sent it, so a failure has nobody to be reported to.
+    create_inbox_message(f"flow-{flow_name}", terminal_id, prompt, is_system_notice=True)
+    inbox_service.deliver_pending(terminal_id)
 
 
 def _delete_recycled_terminal_rows(terminal_ids: List[str]) -> None:
@@ -602,11 +631,34 @@ async def execute_flow(name: str) -> bool:
         output_dict: Dict[str, Any] = output["output"]  # type: ignore[assignment]
         rendered_prompt = render_template(prompt_template, output_dict)
 
+        # ``session`` names a session the flow delivers to instead of recycling
+        # its own; ``working_directory`` is where a session the flow starts runs.
+        target = metadata.get("session")
+        working_directory = metadata.get("working_directory")
+        if target is not None:
+            if not isinstance(target, str):
+                raise ValueError("Flow field 'session' must be a string")
+            session_name = validate_tmux_name(ensure_session_prefix(target), "session")
+        else:
+            session_name = f"cao-flow-{flow.name}"
+        if working_directory is not None and not isinstance(working_directory, str):
+            raise ValueError("Flow field 'working_directory' must be a string")
+
         # Launch session
-        session_name = f"cao-flow-{flow.name}"
         backend = get_backend()
         backend_exists = backend.session_exists(session_name)
         terminals = list_current_session_terminals(session_name, backend_exists=backend_exists)
+        if backend_exists and target is not None:
+            # Never recycle a named session: it is a running agent the user keeps.
+            if not terminals:
+                logger.warning(
+                    f"Flow {name}: session {session_name} has no CAO terminal to deliver to, skipping"
+                )
+                return False
+            conductor_id = str(terminals[0]["id"])
+            await asyncio.to_thread(_queue_prompt, flow.name, conductor_id, rendered_prompt)
+            logger.info(f"Flow {name}: queued the prompt for {conductor_id} in {session_name}")
+            return True
         if backend_exists:
             # Only check the first (conductor) terminal for busy status.
             # Worker terminals spawned by the conductor may have stale status
@@ -688,6 +740,7 @@ async def execute_flow(name: str) -> bool:
             provider=flow.provider,
             agent_profile=flow.agent_profile,
             new_session=True,
+            working_directory=working_directory,
             engine=flow.engine,
             spawn_primitive="scheduled_flow",
         )
