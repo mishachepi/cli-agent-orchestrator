@@ -1,6 +1,6 @@
 //! The static run-policy table: what the TUI offers, and how (issue #321).
 //!
-//! One row per leaf command of the CAO Click tree — **156 of them** — each classified `InApp`,
+//! One row per leaf command of the CAO Click tree — **157 of them** — each classified `InApp`,
 //! `Handoff`, or `Hidden`. Three infallible lookups read that table and nothing else.
 //!
 //! # No I/O, and that is the security property (SR-1)
@@ -64,7 +64,7 @@ use std::vec::Vec;
 
 /// The number of leaf commands in the CAO Click tree.
 ///
-/// **156 as of this merged branch.** Successive changes brought relationship, workflow, approval,
+/// **157 as of this merged branch.** Successive changes brought relationship, workflow, approval,
 /// agent-orchestration, vault-maintenance, fleet, and worker leaves that this table did not know
 /// about. They were caught by `test/test_command_catalog_matches_click.py` rather than by review,
 /// several only in CI,
@@ -117,7 +117,7 @@ use std::vec::Vec;
 /// because a reader comparing the design's 60 against this 61 would otherwise suspect drift.
 /// (#321)
 // Local launch-decision controls add fifteen hidden commands.
-const COMMAND_COUNT: usize = 156;
+const COMMAND_COUNT: usize = 157;
 
 /// What the TUI does with a command.
 ///
@@ -214,7 +214,7 @@ pub struct Command {
 ///
 /// `pub(crate)` since Bolt 3: `server-client`'s route-table tests walk it to assert that every
 /// IN-APP command has a route and that no HANDOFF or HIDE command does. Deriving that set any
-/// other way would mean re-listing 156 commands in a second place, which is a worse trade than
+/// other way would mean re-listing 157 commands in a second place, which is a worse trade than
 /// widening the visibility of a compile-time constant. Still crate-private — no consumer outside
 /// this crate exists, and the table is not a public API. (#321)
 pub(crate) const DISPLAY_ORDER: [CommandId; COMMAND_COUNT] = [
@@ -300,6 +300,7 @@ pub(crate) const DISPLAY_ORDER: [CommandId; COMMAND_COUNT] = [
     CommandId::RemoteAdd,
     CommandId::RemoteCheck,
     CommandId::RemoteConnect,
+    CommandId::RemoteExec,
     CommandId::RemoteList,
     CommandId::RemoteRemove,
     CommandId::ScheduleAdd,
@@ -376,7 +377,7 @@ pub(crate) const DISPLAY_ORDER: [CommandId; COMMAND_COUNT] = [
     CommandId::WorkflowValidate,
 ];
 
-/// One variant per leaf command — **all 156**, the same figure [`COMMAND_COUNT`] pins.
+/// One variant per leaf command — **all 157**, the same figure [`COMMAND_COUNT`] pins.
 ///
 /// Why an enum rather than a `String` key is the subject of this module's own docs: it is what
 /// makes an unclassified command a **compile error** instead of a runtime `None` (FR-4.2).
@@ -558,6 +559,8 @@ pub enum CommandId {
     RemoteCheck,
     /// `cao remote connect`
     RemoteConnect,
+    /// `cao remote exec`
+    RemoteExec,
     /// `cao remote list`
     RemoteList,
     /// `cao remote remove`
@@ -1628,6 +1631,15 @@ fn entry(id: CommandId) -> Command {
             params: &[Param { name: "box", required: true, kind: ParamKind::Text }, Param { name: "--no-attach", required: false, kind: ParamKind::Flag }, Param { name: "--yes", required: false, kind: ParamKind::Flag }, Param { name: "--rekey", required: false, kind: ParamKind::Flag }],
             handoff_reason: None,
         },
+        CommandId::RemoteExec => Command {
+            id: CommandId::RemoteExec,
+            parent: Some("remote"),
+            leaf_name: "exec",
+            summary: "Run a cao command on a registered box.",
+            policy: Policy::Hidden,
+            params: &[Param { name: "box", required: true, kind: ParamKind::Text }, Param { name: "cao_args", required: false, kind: ParamKind::Text }],
+            handoff_reason: None,
+        },
         CommandId::RemoteList => Command {
             id: CommandId::RemoteList,
             parent: Some("remote"),
@@ -2482,7 +2494,7 @@ mod tests {
     ///
     /// Returns `(in_app, handoff, hidden)`. The counts are *derived*; every number they are
     /// compared against is a hard-coded literal in the test body. That direction matters — see
-    /// [`the_policy_distribution_is_twentyfour_eighteen_onehundredfourteen`].
+    /// [`the_policy_distribution_is_twentyfour_eighteen_onehundredfifteen`].
     fn distribution() -> (usize, usize, usize) {
         let mut counts = (0, 0, 0);
         for id in DISPLAY_ORDER {
@@ -2495,7 +2507,7 @@ mod tests {
         counts
     }
 
-    /// Test 1 — **the policy distribution is 24 IN-APP / 18 HANDOFF / 114 HIDE, totalling 156.**
+    /// Test 1 — **the policy distribution is 24 IN-APP / 18 HANDOFF / 115 HIDE, totalling 157.**
     ///
     /// Every number here is a **hard-coded literal**, and that is the entire design of the test.
     /// Deriving any of them from the table — `assert_eq!(in_app, TABLE.iter().filter(..).count())`
@@ -2504,7 +2516,7 @@ mod tests {
     /// would look like if it had it.
     ///
     /// **Four assertions rather than one summed check**, also deliberately: a single
-    /// `in_app + handoff + hidden == 156` stays green when a command moves from IN-APP to HIDE,
+    /// `in_app + handoff + hidden == 157` stays green when a command moves from IN-APP to HIDE,
     /// because the total is conserved. Reclassification is exactly the change most likely to
     /// happen by accident, so each policy is pinned separately and the failure names *which* one
     /// moved.
@@ -2574,29 +2586,30 @@ mod tests {
     /// under the same flag, are HIDE as well, giving **24/18/112 = 154**. The backlog `wakes` leaf,
     /// shown only while `backlog.wake.mode` makes wakes active, is HIDE too, giving
     /// **24/18/113 = 155**. `cao memory vault init` (#722) adds one more HIDE leaf, giving
-    /// **24/18/114 = 156**.
+    /// **24/18/114 = 156**. `cao remote exec` runs a command on a box over SSH and is HIDE,
+    /// giving **24/18/115 = 157**.
     #[test]
-    fn the_policy_distribution_is_twentyfour_eighteen_onehundredfourteen() {
+    fn the_policy_distribution_is_twentyfour_eighteen_onehundredfifteen() {
         let (in_app, handoff, hidden) = distribution();
 
         assert_eq!(in_app, 24, "expected 24 IN-APP commands, found {in_app}");
         assert_eq!(handoff, 18, "expected 18 HANDOFF commands, found {handoff}");
-        assert_eq!(hidden, 114, "expected 114 HIDE commands, found {hidden}");
+        assert_eq!(hidden, 115, "expected 115 HIDE commands, found {hidden}");
         assert_eq!(
             in_app + handoff + hidden,
-            156,
-            "the three policy counts must account for all 156 leaf commands of the Click tree"
+            157,
+            "the three policy counts must account for all 157 leaf commands of the Click tree"
         );
 
-        // The three counts summing to 156 does not prove 156 *distinct* commands were counted: a
+        // The three counts summing to 157 does not prove 157 *distinct* commands were counted: a
         // duplicated entry in DISPLAY_ORDER would inflate one policy while a real command went
         // uncounted, and the arithmetic above would still close. DISPLAY_ORDER is generated, so
         // this is a live hazard rather than a theoretical one.
         let distinct: BTreeSet<CommandId> = DISPLAY_ORDER.iter().copied().collect();
         assert_eq!(
             distinct.len(),
-            156,
-            "DISPLAY_ORDER must list 156 DISTINCT commands; a duplicate would let one command go \
+            157,
+            "DISPLAY_ORDER must list 157 DISTINCT commands; a duplicate would let one command go \
              uncounted while the totals still summed correctly"
         );
     }
@@ -2616,9 +2629,9 @@ mod tests {
     /// production. "The compiler has my back" is exactly where a contributor stops checking, so
     /// the uncovered case needs a test rather than a caveat in a doc comment.
     ///
-    /// Neither existing guard catches it. [`the_policy_distribution_is_twentyfour_eighteen_onehundredfourteen`]
+    /// Neither existing guard catches it. [`the_policy_distribution_is_twentyfour_eighteen_onehundredfifteen`]
     /// counts what `DISPLAY_ORDER` *contains*, so a variant missing from it is simply never
-    /// counted; and its `distinct.len() == 156` assertion detects a **duplicate**, which is the
+    /// counted; and its `distinct.len() == 157` assertion detects a **duplicate**, which is the
     /// opposite direction. [`COMMAND_COUNT`] pins the array's *length*, never its membership.
     ///
     /// # Why an exhaustive match and NOT a discriminant trick
@@ -2746,6 +2759,7 @@ mod tests {
                     CommandId::RemoteAdd => CommandId::RemoteAdd,
                     CommandId::RemoteCheck => CommandId::RemoteCheck,
                     CommandId::RemoteConnect => CommandId::RemoteConnect,
+                    CommandId::RemoteExec => CommandId::RemoteExec,
                     CommandId::RemoteList => CommandId::RemoteList,
                     CommandId::RemoteRemove => CommandId::RemoteRemove,
                     CommandId::ScheduleAdd => CommandId::ScheduleAdd,
@@ -2907,6 +2921,7 @@ mod tests {
                 CommandId::RemoteAdd,
                 CommandId::RemoteCheck,
                 CommandId::RemoteConnect,
+                CommandId::RemoteExec,
                 CommandId::RemoteList,
                 CommandId::RemoteRemove,
                 CommandId::ScheduleAdd,

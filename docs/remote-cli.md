@@ -1,7 +1,8 @@
 # Remote CLI reference
 
 `cao remote` stores local registrations for experimental Remote CAO boxes,
-checks laptop and remote prerequisites, and offers consent-gated `connect` setup.
+checks laptop and remote prerequisites, offers consent-gated `connect` setup,
+and runs `cao` commands on a box with `exec`.
 It never creates cloud resources or changes a registered box during a check.
 The SSH stage uses the user's SSH
 configuration, which can open SSM sessions (up to three during a full check).
@@ -16,6 +17,7 @@ cao remote add box \
 cao remote list
 cao remote check box
 cao remote check box --json
+cao remote exec box session list
 cao remote connect box
 cao remote remove box
 ```
@@ -138,3 +140,39 @@ unregistering, one when SSH cleanup is declined or fails (the registration
 stays), and two for an invalid or unregistered name or when the registration
 file cannot be removed. That last exit two can come after the managed SSH
 entries were already removed.
+
+## Plain SSH boxes
+
+A machine you already reach with plain SSH, such as another computer on your
+own network or VPN, registers with its address instead of the AWS options:
+
+```bash
+cao remote add mini --host mini.example.net --user dev
+cao remote check mini
+cao remote exec mini session list
+```
+
+`--host` takes a DNS name or an IPv4 address. `--user` is optional; without it
+SSH picks the user. CAO runs `ssh dev@mini.example.net` with your own SSH
+configuration and keys, and writes nothing to `~/.ssh`. `check` runs two
+checks for such a box: that SSH connects without a prompt, and that
+`cao-server` on the box answers `/health`. `connect` refuses a plain SSH box,
+because there is no SSM access to set up. `list` shows it as
+`<box> <host> ssh - - <user>`.
+
+## Run a cao command on a box
+
+`cao remote exec <box> <cao arguments>` runs `cao` with those arguments on the
+box, over SSH host `cao-<box>` (or a plain SSH box's own address), and passes its output and exit code through:
+
+```bash
+cao remote exec box session list
+cao remote exec box session send cao-team "Run the nightly checks" --async
+```
+
+Everything after the box name goes to the remote `cao` unchanged, options
+included. The command runs in the box user's login shell, so `cao` is found
+where the box setup installed it. SSH runs in batch mode with a ten-second
+connect timeout: it never prompts, and a box that is off or unreachable fails
+with SSH's own status, 255. `exec` exits two for an unregistered box or a
+missing command; any other status is the remote command's.
