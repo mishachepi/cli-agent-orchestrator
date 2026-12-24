@@ -63,6 +63,10 @@ than directly to worker terminals. Bypassing the conductor leaves it without sta
 what was asked or answered, which causes confusion. Two exceptions: unblocking a stuck
 worker, and follow-up questions to a persistent async worker (see below).
 
+`cao session send` needs an idle terminal and waits for the reply. To leave a note
+for a terminal that is busy, add `--queue`: the message goes to the terminal's inbox,
+is delivered when it finishes its turn, and the command returns without a reply.
+
 **handoff** (blocking) — conductor sends task and waits for the worker to reach
 `COMPLETED` status, then reads the output. If it times out, the worker is still
 running — the conductor just stopped waiting.

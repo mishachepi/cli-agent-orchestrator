@@ -215,6 +215,9 @@ ALLOWED: Dict[str, str] = {
     "backends/herdr_backend.py::_build_env_args": EXPORTS_REAL_ID,
     "backends/app_common.py::terminal_env": EXPORTS_REAL_ID,
     # -- reads of the caller's own identity --------------------------------
+    "cli/commands/session.py::send": (
+        "reads the sender's own terminal ID to sign a queued inbox message"
+    ),
     "cli/commands/backlog.py::guarded": (
         "reads the terminal ID only to refuse operator CLI mutations inside a terminal"
     ),
@@ -267,6 +270,7 @@ ALLOWED_OCCURRENCES: Dict[str, int] = {
     "agent_plugins/mcp_delivery.py::_deliverable": 0,
     "backends/app_common.py::terminal_env": 1,
     "backends/herdr_backend.py::_build_env_args": 1,
+    "cli/commands/session.py::send": 1,
     "cli/commands/backlog.py::guarded": 1,
     "cli/commands/task.py::_user_actor": 1,
     "services/terminal_service.py::_keep_terminal_id_out_of_session": 1,

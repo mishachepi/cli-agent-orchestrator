@@ -658,6 +658,60 @@ class TestSend:
 
     @patch("cli_agent_orchestrator.cli.commands.session.api_http.post")
     @patch("cli_agent_orchestrator.cli.commands.session.api_http.get")
+    def test_send_queue_posts_to_the_inbox_of_a_busy_terminal(
+        self, mock_get, mock_post, runner, monkeypatch
+    ):
+        monkeypatch.delenv("CAO_TERMINAL_ID", raising=False)
+        mock_get.return_value = MagicMock(status_code=200, json=lambda: [{"id": "abc12345"}])
+        mock_post.return_value = MagicMock(
+            status_code=200, json=lambda: {"success": True, "delivery": "queued"}
+        )
+
+        result = runner.invoke(session, ["send", "cao-test", "hello", "--queue"])
+
+        assert result.exit_code == 0, result.output
+        assert "Message for terminal abc12345: queued" in result.output
+        # Only the conductor lookup: a queued message does not need an idle terminal.
+        assert mock_get.call_count == 1
+        (url,), kwargs = mock_post.call_args
+        assert url.endswith("/terminals/abc12345/inbox/messages")
+        assert kwargs["params"] == {"sender_id": "cao-session-send", "message": "hello"}
+
+    @patch("cli_agent_orchestrator.cli.commands.session.api_http.post")
+    @patch("cli_agent_orchestrator.cli.commands.session.api_http.get")
+    def test_send_queue_names_the_calling_terminal_as_sender(
+        self, mock_get, mock_post, runner, monkeypatch
+    ):
+        monkeypatch.setenv("CAO_TERMINAL_ID", "feed1234")
+        mock_post.return_value = MagicMock(
+            status_code=200, json=lambda: {"success": True, "delivery": "delivered"}
+        )
+
+        result = runner.invoke(
+            session, ["send", "cao-test", "hello", "--terminal", "xyz99999", "--queue"]
+        )
+
+        assert result.exit_code == 0, result.output
+        assert "Message for terminal xyz99999: delivered" in result.output
+        mock_get.assert_not_called()
+        assert mock_post.call_args.kwargs["params"]["sender_id"] == "feed1234"
+
+    @patch("cli_agent_orchestrator.cli.commands.session.api_http.post")
+    @patch("cli_agent_orchestrator.cli.commands.session.api_http.get")
+    def test_send_queue_reports_a_failed_delivery(self, mock_get, mock_post, runner):
+        mock_get.return_value = MagicMock(status_code=200, json=lambda: [{"id": "abc12345"}])
+        mock_post.return_value = MagicMock(
+            status_code=200,
+            json=lambda: {"success": False, "delivery": "failed", "error": "paste refused"},
+        )
+
+        result = runner.invoke(session, ["send", "cao-test", "hello", "--queue"])
+
+        assert result.exit_code != 0
+        assert "paste refused" in result.output
+
+    @patch("cli_agent_orchestrator.cli.commands.session.api_http.post")
+    @patch("cli_agent_orchestrator.cli.commands.session.api_http.get")
     def test_send_specific_terminal(self, mock_get, mock_post, runner):
         status_resp = MagicMock(status_code=200)
         status_resp.json.return_value = {"status": "idle"}
