@@ -18,6 +18,7 @@ another session, and the terminal stays the same one to CAO.
 
 import logging
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -129,25 +130,42 @@ def terminal_id_from_label(label: Any, home: str) -> Optional[str]:
     return parts[2]
 
 
+# The root record's message in Claude Code once its turn ended and only commands
+# or monitors it started still run, such as "1 shell, 1 monitor still running".
+_ONLY_TASKS_RUN = re.compile(r"\d+ (?:shell|monitor)s?(?:, \d+ (?:shell|monitor)s?)* still running")
+
+
 def aggregate_program_status(records: Iterable[Any]) -> Optional[str]:
     """One state for a terminal's OSC 7501 records, or None.
 
     A program can be ``idle`` at its prompt while one of its workers is
-    ``blocked``, so any ``blocked`` record wins, then any ``working`` one, then
-    the root record's state (the record without an ``id``).
+    ``blocked``, so any ``blocked`` record wins. Then the root record (the one
+    without an ``id``) decides: a ``working`` child does not make the program
+    busy, because a command left in the background is one too. Claude Code keeps
+    its root ``working`` while it waits for an agent or a workflow. It also does
+    so when only commands or monitors still run, which its message tells apart:
+    that turn is ``done``. Without a root record, any ``working`` one counts.
     """
     states: Dict[str, str] = {}
+    root_msg = ""
     for record in records:
         if not isinstance(record, dict):
             continue
         state = record.get("state")
         if isinstance(state, str):
-            states[str(record.get("id") or "")] = state
+            record_id = str(record.get("id") or "")
+            states[record_id] = state
+            if not record_id:
+                root_msg = str(record.get("msg") or "")
     values = set(states.values())
-    for state in ("blocked", "working"):
-        if state in values:
-            return state
-    return states.get("")
+    if "blocked" in values:
+        return "blocked"
+    root = states.get("")
+    if root == "working" and _ONLY_TASKS_RUN.fullmatch(root_msg):
+        return "done"
+    if root is None and "working" in values:
+        return "working"
+    return root
 
 
 def rex_key_name(key: str) -> str:

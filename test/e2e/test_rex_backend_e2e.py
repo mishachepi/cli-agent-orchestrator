@@ -11,6 +11,7 @@ Run with: uv run pytest -m e2e test/e2e/test_rex_backend_e2e.py -v -s
 """
 
 import asyncio
+import base64
 import json
 import shutil
 import subprocess
@@ -289,6 +290,22 @@ def test_program_status_drives_native_status(backend, tmp_path):
     assert _wait_for(
         lambda: backend.get_native_status("cao-e2e-st", "sup") == TerminalStatus.WAITING_USER_ANSWER
     )
+
+
+def test_a_command_left_in_the_background_does_not_keep_an_agent_busy(backend, tmp_path):
+    """What Claude Code reports once its turn ended and a background command still runs."""
+    backend.create_session("cao-e2e-bg", "sup", "e2e00099", str(tmp_path))
+    assert _wait_for(lambda: backend.get_pane_current_command("cao-e2e-bg", "sup") is not None)
+    msg = base64.b64encode(b"1 shell still running").decode()
+    backend.send_keys(
+        "cao-e2e-bg",
+        "sup",
+        "printf '\\033]7501;state=working\\007\\033]7501;id=b1:state=working\\007'; sleep 3; "
+        f"printf '\\033]7501;state=working:msg={msg}\\007'; sleep 30",
+        submit_delay=0.2,
+    )
+    for expected in (TerminalStatus.PROCESSING, TerminalStatus.COMPLETED):
+        assert _wait_for(lambda: backend.get_native_status("cao-e2e-bg", "sup") == expected)
 
 
 def test_inbox_service_tears_down_an_exited_terminal(backend, tmp_path, monkeypatch):

@@ -1064,10 +1064,35 @@ class TestStatusAndAttach:
         assert aggregate_program_status([]) is None
         assert aggregate_program_status([rec("idle")]) == "idle"
         assert aggregate_program_status([rec("idle"), rec("blocked", "w1")]) == "blocked"
-        assert aggregate_program_status([rec("done"), rec("working", "w1")]) == "working"
         assert aggregate_program_status([rec("working", "w1")]) == "working"
         assert aggregate_program_status([rec("idle", "w1")]) is None  # no root record
         assert aggregate_program_status(["junk", {"state": 3}]) is None
+
+    @pytest.mark.parametrize(
+        ("root", "child", "expected"),
+        [
+            # The turn ended and only a command or a monitor still runs.
+            ({"state": "working", "msg": "1 shell still running"}, "bgopzgdzr", "done"),
+            ({"state": "working", "msg": "1 monitor still running"}, "bk0ekk1pg", "done"),
+            ({"state": "working", "msg": "1 shell, 1 monitor still running"}, "bk0ekk1pg", "done"),
+            # The next turn ended, and a turn was interrupted, over the same command.
+            ({"state": "done"}, "badwmhu8b", "done"),
+            ({"state": "idle"}, "bre13vp2m", "idle"),
+            # A turn is running next to the command.
+            ({"state": "working"}, "bk0ekk1pg", "working"),
+            ({"state": "working", "msg": "Running sleep 35"}, "b2pc1dwdn", "working"),
+            # The turn ended and waits for an agent or a workflow (GH #392).
+            ({"state": "working"}, "a62de74f8fdbacc54", "working"),
+            ({"state": "working"}, "w1f8ezmr2", "working"),
+        ],
+    )
+    def test_claude_code_background_tasks(self, root, child, expected):
+        """Records Claude Code 2.1.358 reported with one background task running."""
+        records = [
+            {"app": "claude-code", **root},
+            {"app": "claude-code", "id": child, "state": "working", "title": "sleep 400"},
+        ]
+        assert aggregate_program_status(records) == expected
 
     @pytest.mark.parametrize(
         ("front", "expected"),
