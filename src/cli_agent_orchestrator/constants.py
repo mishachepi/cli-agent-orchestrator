@@ -124,6 +124,13 @@ HERDR_PANE_READ_MAX_LINES = 1000
 # rows, so lines wider than the terminal wrap and return fewer lines.
 HC_READ_MAX_LINES = 2000
 
+# The history depth RexBackend can count on (``max_history_lines``). Rex keeps
+# about 64 MiB of scrollback per terminal, about 8.7 bytes a cell on Rex 1.0.1,
+# so the line count falls as the terminal widens: about 35,000 lines at CAO's
+# 220 columns, about 19,000 at 400. The Rex app sizes a terminal it shows to its
+# window, so CAO counts on 10000, which holds up to about 750 columns.
+REX_READ_MAX_LINES = 10000
+
 # Foreground commands to treat as bracketed-paste INCOMPATIBLE.
 # (\x1b[200~...\x1b[201~). send_keys(force_bracketed_paste=True) checks the
 # pane's live #{pane_current_command} against this set before wrapping, so a

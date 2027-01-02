@@ -19,6 +19,7 @@ fails here instead of inheriting the bug.
 
 import inspect
 from test.backends.fake_hc import FakeHc
+from test.backends.fake_rex import FakeRex
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -27,8 +28,13 @@ import cli_agent_orchestrator.backends as backends_pkg
 from cli_agent_orchestrator.backends.base import TerminalBackend
 from cli_agent_orchestrator.backends.herdr_app_backend import HerdrAppBackend
 from cli_agent_orchestrator.backends.herdr_backend import HerdrBackend
+from cli_agent_orchestrator.backends.rex_backend import RexBackend
 from cli_agent_orchestrator.backends.tmux_backend import TmuxBackend
-from cli_agent_orchestrator.constants import HERDR_PANE_READ_MAX_LINES, TMUX_HISTORY_LIMIT
+from cli_agent_orchestrator.constants import (
+    HERDR_PANE_READ_MAX_LINES,
+    REX_READ_MAX_LINES,
+    TMUX_HISTORY_LIMIT,
+)
 
 # The shallowest rung of get_output's ladder. A ceiling below it would clip
 # the ladder to nothing.
@@ -63,6 +69,8 @@ def _instantiate(cls: type[TerminalBackend]) -> TerminalBackend:
             return HerdrBackend()
     if cls is HerdrAppBackend:
         return HerdrAppBackend(client=FakeHc())
+    if cls is RexBackend:
+        return RexBackend(client=FakeRex(), server="unix:///named/rex.sock")
     pytest.fail(
         f"{cls.__name__} is a new TerminalBackend: teach this test how to build one so its "
         "max_history_lines is checked like the others (#728)"
@@ -96,3 +104,6 @@ class TestShippedCeilings:
 
     def test_herdr_ceiling_is_herdrs_read_clamp(self) -> None:
         assert _instantiate(HerdrBackend).max_history_lines == HERDR_PANE_READ_MAX_LINES == 1000
+
+    def test_rex_ceiling_is_above_the_deepest_rung(self) -> None:
+        assert _instantiate(RexBackend).max_history_lines == REX_READ_MAX_LINES == 10000

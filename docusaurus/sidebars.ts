@@ -36,6 +36,7 @@ const sidebars: SidebarsConfig = {
         'features/scheduled-flows',
         'features/web-ui',
         'features/herdr-app',
+        'features/rex',
       ],
     },
     {
