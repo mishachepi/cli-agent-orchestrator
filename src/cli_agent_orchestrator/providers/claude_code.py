@@ -1145,6 +1145,7 @@ class ClaudeCodeProvider(BaseProvider):
             # Apply Claude Code-only per-agent knobs from claudeConfig:
             #   effort         -> --effort <level>
             #   fallback_model -> --fallback-model <model>
+            #   add_dirs       -> --add-dir <dir> per entry
             # Claude analog of codexConfig: per-agent reasoning effort without
             # depending on the machine-global effortLevel in
             # ~/.claude/settings.json.
@@ -1162,6 +1163,8 @@ class ClaudeCodeProvider(BaseProvider):
                 fallback_model = claude_config.get("fallback_model")
                 if fallback_model:
                     command_parts.extend(["--fallback-model", str(fallback_model)])
+                for add_dir in claude_config.get("add_dirs") or []:
+                    command_parts.extend(["--add-dir", os.path.expanduser(str(add_dir))])
 
             # Build the MCP config text up front (the file is written further down), so a
             # profile number that is not valid JSON fails the launch before any file is
@@ -1289,6 +1292,10 @@ class ClaudeCodeProvider(BaseProvider):
             "|CLAUDE_CODE_EFFORT_LEVEL'"
             ") 2>/dev/null"
         )
+        # Without this variable Claude Code loads skills from an added directory,
+        # but not its CLAUDE.md. Exported after the unset, which would drop it.
+        if "--add-dir" in command_parts:
+            unset_cmd += "; export CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"
         return f"{unset_cmd}; {claude_cmd}"
 
     async def _check_context_launch(self, command: str, timeout: float) -> None:
