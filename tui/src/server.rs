@@ -638,6 +638,7 @@ fn route(id: CommandId) -> Option<Route> {
         CommandId::RemoteAdd => None,
         CommandId::RemoteCheck => None,
         CommandId::RemoteConnect => None,
+        CommandId::RemoteExec => None,
         CommandId::RemoteList => None,
         CommandId::RemoteRemove => None,
 

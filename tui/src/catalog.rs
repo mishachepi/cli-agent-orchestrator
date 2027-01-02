@@ -303,6 +303,7 @@ pub(crate) const DISPLAY_ORDER: [CommandId; COMMAND_COUNT] = [
     CommandId::RemoteAdd,
     CommandId::RemoteCheck,
     CommandId::RemoteConnect,
+    CommandId::RemoteExec,
     CommandId::RemoteList,
     CommandId::RemoteRemove,
     CommandId::ScheduleAdd,
@@ -593,6 +594,8 @@ command_ids! {
     RemoteCheck,
     /// `cao remote connect`
     RemoteConnect,
+    /// `cao remote exec`
+    RemoteExec,
     /// `cao remote list`
     RemoteList,
     /// `cao remote remove`
@@ -1753,6 +1756,15 @@ fn entry(id: CommandId) -> Command {
             params: &[Param { name: "box", required: true, kind: ParamKind::Text }, Param { name: "--no-attach", required: false, kind: ParamKind::Flag }, Param { name: "--yes", required: false, kind: ParamKind::Flag }, Param { name: "--rekey", required: false, kind: ParamKind::Flag }],
             handoff_reason: None,
         },
+        CommandId::RemoteExec => Command {
+            id: CommandId::RemoteExec,
+            parent: Some("remote"),
+            leaf_name: "exec",
+            summary: "Run a cao command on a registered box.",
+            policy: Policy::Hidden,
+            params: &[Param { name: "box", required: true, kind: ParamKind::Text }, Param { name: "cao_args", required: false, kind: ParamKind::Text }],
+            handoff_reason: None,
+        },
         CommandId::RemoteList => Command {
             id: CommandId::RemoteList,
             parent: Some("remote"),
@@ -2816,6 +2828,7 @@ mod tests {
                     CommandId::RemoteAdd => CommandId::RemoteAdd,
                     CommandId::RemoteCheck => CommandId::RemoteCheck,
                     CommandId::RemoteConnect => CommandId::RemoteConnect,
+                    CommandId::RemoteExec => CommandId::RemoteExec,
                     CommandId::RemoteList => CommandId::RemoteList,
                     CommandId::RemoteRemove => CommandId::RemoteRemove,
                     CommandId::ScheduleAdd => CommandId::ScheduleAdd,
@@ -2988,6 +3001,7 @@ mod tests {
                 CommandId::RemoteAdd,
                 CommandId::RemoteCheck,
                 CommandId::RemoteConnect,
+                CommandId::RemoteExec,
                 CommandId::RemoteList,
                 CommandId::RemoteRemove,
                 CommandId::ScheduleAdd,
